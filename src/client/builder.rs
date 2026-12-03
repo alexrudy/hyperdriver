@@ -41,6 +41,19 @@ use chateau::client::pool::{PoolableConnection, PoolableStream};
 use chateau::info::HasConnectionInfo;
 use chateau::services::SharedService;
 
+/// The TLS setting of a [`Builder`].
+#[cfg(feature = "tls")]
+#[derive(Debug)]
+// Not boxed: the builder is short-lived and has one of these.
+#[allow(clippy::large_enum_variant)]
+enum TlsSetting {
+    /// Use the default configuration, which is not built until it is needed.
+    Default,
+
+    /// Use this configuration, or no TLS at all.
+    Explicit(Option<ClientConfig>),
+}
+
 /// A builder for a client.
 #[derive(Debug)]
 pub struct Builder<T, P, RP = policy::Standard, S = Identity, BIn = crate::Body, BOut = crate::Body>
@@ -52,7 +65,7 @@ pub struct Builder<T, P, RP = policy::Standard, S = Identity, BIn = crate::Body,
     redirect: Option<RP>,
     timeout: Option<Duration>,
     #[cfg(feature = "tls")]
-    tls: Option<ClientConfig>,
+    tls: TlsSetting,
     pool: Option<chateau::client::PoolConfig>,
     body: std::marker::PhantomData<fn(BIn) -> BOut>,
 }
@@ -68,7 +81,7 @@ impl Builder<(), (), policy::Standard> {
             redirect: None,
             timeout: None,
             #[cfg(feature = "tls")]
-            tls: None,
+            tls: TlsSetting::Explicit(None),
             pool: None,
             body: std::marker::PhantomData,
         }
@@ -94,7 +107,7 @@ impl Default
             redirect: Some(policy::Standard::default()),
             timeout: Some(Duration::from_secs(30)),
             #[cfg(feature = "tls")]
-            tls: Some(default_tls_config()),
+            tls: TlsSetting::Default,
             pool: Some(Default::default()),
             body: std::marker::PhantomData,
         }
@@ -147,25 +160,43 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
     /// Disable TLS
     pub fn without_tls(mut self) -> Self {
-        self.tls = None;
+        self.tls = TlsSetting::Explicit(None);
         self
     }
 
     /// Use the provided TLS configuration.
     pub fn with_tls(mut self, config: ClientConfig) -> Self {
-        self.tls = Some(config);
+        self.tls = TlsSetting::Explicit(Some(config));
         self
     }
 
     /// Use the default TLS configuration with native root certificates.
+    ///
+    /// The configuration is not built here. It is built on the first HTTPS
+    /// connection, and a failure to build it is returned as an error from
+    /// that request.
     pub fn with_default_tls(mut self) -> Self {
-        self.tls = Some(default_tls_config());
+        self.tls = TlsSetting::Default;
         self
     }
 
     /// TLS configuration.
+    ///
+    /// If the builder is using the default configuration, this builds it now so
+    /// that it can be modified.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the default configuration is needed and can't be built.
     pub fn tls(&mut self) -> &mut Option<ClientConfig> {
-        &mut self.tls
+        if matches!(self.tls, TlsSetting::Default) {
+            self.tls = TlsSetting::Explicit(Some(default_tls_config()));
+        }
+
+        match &mut self.tls {
+            TlsSetting::Explicit(config) => config,
+            TlsSetting::Default => unreachable!("default TLS config was just built"),
+        }
     }
 }
 
@@ -524,13 +555,19 @@ where
             .layer(Http1ChecksLayer::new())
             .service(ClientExecutorService::new());
 
+        let transport = AutoTlsTransport::new(self.transport);
+        let transport = match self.tls {
+            TlsSetting::Default => transport.with_default_tls(),
+            TlsSetting::Explicit(config) => transport.with_optional_tls(config.map(Arc::new)),
+        };
+
         SharedService::new(
                 middleware
                     .check_service::<_, http::Request<BIn>, http::Response<BOut>, super::Error>()
                     .map_err(super::Error::from)
                     .layer(
                         ConnectionPoolLayer::< _, _, http::Request<BIn>, UriKey>::new(
-                            AutoTlsTransport::new(self.transport).with_optional_tls(self.tls.map(Arc::new)),
+                            transport,
                             self.protocol,
                         )
                         .with_optional_pool(self.pool.clone()),
@@ -631,11 +668,6 @@ mod tests {
 
     #[test]
     fn build_default_compiles() {
-        #[cfg(feature = "tls")]
-        {
-            crate::fixtures::tls_install_default();
-        }
-
         let _ = Builder::default().build();
     }
 }

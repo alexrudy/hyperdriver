@@ -41,7 +41,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = { version = "^0.1" }
 
 [dependencies.chateau]
-version = "~0.4.2"
+version = "~0.4.3"
 features = ["client", "server", "duplex"]
 
 [dependencies.rustls]
@@ -93,8 +93,8 @@ server = ["incoming", "dep:ouroboros"]
 sni = []
 stream = ["dep:camino"]
 tls = ["dep:rustls-native-certs", "dep:rustls", "chateau/tls"]
-tls-aws-lc = ["rustls/aws_lc_rs", "chateau/tls-aws-lc"]
-tls-ring = ["rustls/ring", "chateau/tls-ring"]
+tls-aws-lc = ["chateau/tls-aws-lc"]
+tls-ring = ["chateau/tls-ring"]
 
 [[example]]
 name = "google"

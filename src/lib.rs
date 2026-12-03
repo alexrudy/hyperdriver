@@ -203,6 +203,8 @@ pub(crate) mod fixtures {
     use rustls::ServerConfig;
 
     pub(crate) fn tls_server_config() -> rustls::ServerConfig {
+        tls_install_default();
+
         let (_, cert) = pem_rfc7468::decode_vec(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/minica/example.com/cert.pem"
@@ -247,6 +249,8 @@ pub(crate) mod fixtures {
     }
 
     pub(crate) fn tls_client_config() -> rustls::ClientConfig {
+        tls_install_default();
+
         let mut config = rustls::ClientConfig::builder()
             .with_root_certificates(tls_root_store())
             .with_no_client_auth();
@@ -256,19 +260,8 @@ pub(crate) mod fixtures {
     }
 
     pub(crate) fn tls_install_default() {
-        #[cfg(feature = "tls-ring")]
-        {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
-
-        #[cfg(all(feature = "tls-aws-lc", not(feature = "tls-ring")))]
-        {
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        }
-
-        #[cfg(not(any(feature = "tls-aws-lc", feature = "tls-ring")))]
-        {
-            panic!("No TLS backend enabled, please enable one of `tls-ring` or `tls-aws-lc`");
-        }
+        let provider = chateau::crypto::crypto_provider()
+            .expect("No TLS backend enabled, please enable one of `tls-ring` or `tls-aws-lc`");
+        let _ = rustls::crypto::CryptoProvider::clone(&provider).install_default();
     }
 }

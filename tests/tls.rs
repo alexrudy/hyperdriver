@@ -45,7 +45,8 @@ fn tls_root_store() -> rustls::RootCertStore {
 }
 
 fn tls_install_default() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let provider = chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled");
+    let _ = rustls::crypto::CryptoProvider::clone(&provider).install_default();
 }
 
 async fn echo(req: http::Request<Body>) -> Result<http::Response<Body>, BoxError> {

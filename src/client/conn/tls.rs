@@ -15,8 +15,6 @@ use tokio::io::AsyncWrite;
 
 use crate::client::conn::Stream;
 #[cfg(feature = "tls")]
-use crate::client::default_tls_config;
-#[cfg(feature = "tls")]
 use chateau::client::conn::transport::tls::TlsTransport;
 use chateau::info::HasConnectionInfo;
 
@@ -82,7 +80,7 @@ pub struct AutoTlsTransport<T> {
 impl<T: Default> Default for AutoTlsTransport<T> {
     fn default() -> Self {
         #[cfg(feature = "tls")]
-        return Self::new(T::default()).with_tls(default_tls_config().into());
+        return Self::new(T::default()).with_default_tls();
 
         #[cfg(not(feature = "tls"))]
         Self::new(T::default())
@@ -100,12 +98,7 @@ impl<T> AutoTlsTransport<T> {
     #[cfg(feature = "tls")]
     /// Enable TLS on the transport with the given config.
     pub fn with_tls(self, config: Arc<ClientConfig>) -> Self {
-        let inner = match self.braid {
-            InnerBraid::Plain(inner) => inner,
-            InnerBraid::Tls(transport) => transport.into_parts().0,
-        };
-
-        let transport = TlsTransport::new(inner, config);
+        let transport = TlsTransport::new(self.into_inner(), config);
         Self {
             braid: InnerBraid::Tls(transport),
         }
@@ -122,9 +115,14 @@ impl<T> AutoTlsTransport<T> {
 
     #[cfg(feature = "tls")]
     /// Enable TLS on the transport with the default configuration.
+    ///
+    /// The configuration is not built here. It is built on the first HTTPS
+    /// connection, then reused.
     pub fn with_default_tls(self) -> Self {
-        let config = default_tls_config();
-        self.with_tls(config.into())
+        let transport = TlsTransport::with_default_config(self.into_inner());
+        Self {
+            braid: InnerBraid::Tls(transport),
+        }
     }
 
     /// Unwrap the inner IO stream.
@@ -132,12 +130,16 @@ impl<T> AutoTlsTransport<T> {
         match self.braid {
             InnerBraid::Plain(inner) => inner,
             #[cfg(feature = "tls")]
-            InnerBraid::Tls(transport) => transport.into_parts().0,
+            InnerBraid::Tls(transport) => transport.into_transport(),
         }
     }
 
     #[cfg(feature = "tls")]
     /// Unwrap the inner IO stream and the TLS config.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the default TLS configuration is needed and can't be built.
     pub fn into_parts(self) -> (T, Option<Arc<ClientConfig>>) {
         match self.braid {
             InnerBraid::Plain(inner) => (inner, None),
@@ -149,7 +151,12 @@ impl<T> AutoTlsTransport<T> {
     }
 
     #[cfg(feature = "tls")]
-    /// Get the TLS config.
+    /// Get the TLS config, building the default configuration if it has not
+    /// been built yet.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the default TLS configuration is needed and can't be built.
     pub fn tls_config(&self) -> Option<&Arc<ClientConfig>> {
         match &self.braid {
             InnerBraid::Plain(_) => None,
