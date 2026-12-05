@@ -259,6 +259,23 @@ pub(crate) mod fixtures {
         config
     }
 
+    /// TLS connection info as if a handshake had completed, without
+    /// negotiating SNI or ALPN.
+    pub(crate) fn tls_connection_info() -> chateau::info::TlsConnectionInfo {
+        tls_install_default();
+        let provider = rustls::crypto::CryptoProvider::get_default().unwrap();
+
+        chateau::info::TlsConnectionInfo {
+            server_name: None,
+            validated_server_name: false,
+            alpn: None,
+            peer_certificates: None,
+            handshake_kind: rustls::HandshakeKind::Full,
+            tls_version: rustls::ProtocolVersion::TLSv1_3,
+            cipher_suite: provider.cipher_suites[0],
+        }
+    }
+
     pub(crate) fn tls_install_default() {
         let provider = chateau::crypto::crypto_provider()
             .expect("No TLS backend enabled, please enable one of `tls-ring` or `tls-aws-lc`");
