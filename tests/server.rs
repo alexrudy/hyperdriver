@@ -151,11 +151,9 @@ async fn echo_h1() {
 }
 
 #[tokio::test]
+#[traced_test]
 async fn echo_h2() {
     use hyperdriver::client::conn::protocol::Http2Builder;
-    use tracing_subscriber::fmt;
-
-    let _ = fmt::try_init();
 
     let test = async {
         let (client, incoming) = hyperdriver::stream::duplex::pair();
@@ -258,10 +256,9 @@ async fn echo_h1_early_disconnect() {
 }
 
 #[tokio::test]
+#[traced_test]
 async fn echo_auto_h1() {
     use hyperdriver::client::conn::protocol::Http1Builder;
-
-    let _ = tracing_subscriber::fmt::try_init();
 
     let (client, incoming) = hyperdriver::stream::duplex::pair();
 
@@ -288,10 +285,9 @@ async fn echo_auto_h1() {
 }
 
 #[tokio::test]
+#[traced_test]
 async fn echo_auto_h2() {
     use hyperdriver::client::conn::protocol::Http2Builder;
-    let _ = tracing_subscriber::fmt::try_init();
-
     let (client, incoming) = hyperdriver::stream::duplex::pair();
 
     let test = async {
