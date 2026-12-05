@@ -431,12 +431,10 @@ mod future {
 mod tests {
     use std::fmt::Debug;
     use std::future::Future;
-    use std::sync::Arc;
 
     use chateau::client::conn::connection::ConnectionExt as _;
     use chateau::stream::duplex::DuplexStream;
     use futures_util::{TryFutureExt, stream::StreamExt as _};
-    use rustls::pki_types::ServerName;
     use static_assertions::assert_impl_all;
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tracing_test::traced_test;
@@ -472,21 +470,11 @@ mod tests {
     }
 
     fn tls_info(alpn_h2: bool) -> chateau::info::TlsConnectionInfo {
-        let config = Arc::new(crate::fixtures::tls_client_config());
-        let server = ServerName::try_from("example.com").unwrap();
-        if alpn_h2 {
-            let info = rustls::ClientConnection::new_with_alpn(config, server, vec![b"h2".into()])
-                .unwrap();
-            let mut info = chateau::info::TlsConnectionInfo::client(&info);
-            info.alpn = Some("h2".into());
-            info.server_name = Some("example.com".into());
-            info.validated_server_name = true;
-            info
-        } else {
-            let info = rustls::ClientConnection::new(config, server).unwrap();
-            let mut info = chateau::info::TlsConnectionInfo::client(&info);
-            info.server_name = Some("example.com".into());
-            info
+        chateau::info::TlsConnectionInfo {
+            server_name: Some("example.com".into()),
+            validated_server_name: alpn_h2,
+            alpn: alpn_h2.then(|| "h2".into()),
+            ..crate::fixtures::tls_connection_info()
         }
     }
 
