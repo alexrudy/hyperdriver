@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/alexrudy/hyperdriver/compare/v0.12.8...v0.13.0) - 2026-12-06
+
+### <!-- 0 -->⛰️ Features
+
+- tls provider configuration
+
+### <!-- 1 -->🐛 Bug Fixes
+
+- flaky echo_h2 test
+
 ## [0.12.8](https://github.com/alexrudy/hyperdriver/compare/v0.12.7...v0.12.8)
 
 ### Features
