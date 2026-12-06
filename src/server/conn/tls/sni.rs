@@ -178,6 +178,7 @@ fn handle<BIn>(req: &mut Request<BIn>) -> Option<ValidateSNIError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::tls_connection_info;
 
     #[test]
     fn test_handle_no_sni() {
@@ -186,7 +187,7 @@ mod tests {
             .insert(header::HOST, "example.com".parse().unwrap());
         req.extensions_mut().insert(TlsConnectionInfo {
             server_name: None,
-            ..TlsConnectionInfo::default()
+            ..tls_connection_info()
         });
 
         let error = handle(&mut req).unwrap();
@@ -204,7 +205,7 @@ mod tests {
         let mut req = Request::new(());
         req.extensions_mut().insert(TlsConnectionInfo {
             server_name: Some("example.com".into()),
-            ..TlsConnectionInfo::default()
+            ..tls_connection_info()
         });
 
         assert!(handle(&mut req).is_none(), "Missing HOST should not error");
@@ -217,7 +218,7 @@ mod tests {
             .insert(header::HOST, "example.com".parse().unwrap());
         req.extensions_mut().insert(TlsConnectionInfo {
             server_name: Some("example.org".into()),
-            ..TlsConnectionInfo::default()
+            ..tls_connection_info()
         });
 
         let error = handle(&mut req).unwrap();
@@ -238,7 +239,7 @@ mod tests {
             .insert(header::HOST, "example.com".parse().unwrap());
         req.extensions_mut().insert(TlsConnectionInfo {
             server_name: Some("example.com".into()),
-            ..TlsConnectionInfo::default()
+            ..tls_connection_info()
         });
 
         assert!(handle(&mut req).is_none());
@@ -252,7 +253,7 @@ mod tests {
             .unwrap();
         req.extensions_mut().insert(TlsConnectionInfo {
             server_name: Some("example.com".into()),
-            ..TlsConnectionInfo::default()
+            ..tls_connection_info()
         });
 
         assert!(handle(&mut req).is_none());

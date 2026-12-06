@@ -35,13 +35,12 @@ http-body-util = { version = "0.1" }
 hyper = { version = "1.7", features = ["full"] }
 ouroboros = { version = "0.18", optional = true }
 pin-project = { version = "1" }
-rustls-native-certs = { version = "0.8.4", optional = true }
 thiserror = { version = "2" }
 tokio = { version = "1", features = ["full"] }
 tracing = { version = "^0.1" }
 
 [dependencies.chateau]
-version = "~0.4.2"
+version = "~0.5"
 features = ["client", "server", "duplex"]
 
 [dependencies.rustls]
@@ -92,9 +91,9 @@ mocks = []
 server = ["incoming", "dep:ouroboros"]
 sni = []
 stream = ["dep:camino"]
-tls = ["dep:rustls-native-certs", "dep:rustls", "chateau/tls"]
-tls-aws-lc = ["rustls/aws_lc_rs", "chateau/tls-aws-lc"]
-tls-ring = ["rustls/ring", "chateau/tls-ring"]
+tls = ["dep:rustls", "chateau/tls"]
+tls-aws-lc = ["chateau/tls-aws-lc"]
+tls-ring = ["chateau/tls-ring"]
 
 [[example]]
 name = "google"
@@ -193,7 +192,7 @@ path = "tests/upgrades.rs"
 required-features = ["server", "client", "stream"]
 
 [package.metadata.cargo-udeps.ignore]
-normal = ["rustls-native-certs", "rustls", "tokio-rustls"]
+normal = ["rustls", "tokio-rustls"]
 
 [package.metadata.docs.rs]
 all-features = true
