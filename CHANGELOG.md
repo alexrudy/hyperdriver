@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/alexrudy/hyperdriver/compare/v0.12.9...v0.13.0) - 2026-12-11
+
+### Bugfix
+
+- ConnectionWithInfo can be reused
+
 ## [0.12.9](https://github.com/alexrudy/hyperdriver/compare/v0.12.8...v0.12.9) - 2026-12-06
 
 ### <!-- 0 -->⛰️ Features
