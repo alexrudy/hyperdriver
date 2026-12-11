@@ -1,0 +1,74 @@
+# Runs cargo-semver-checks on every PR (including PRs from forks).
+#
+# This workflow runs untrusted PR code, so it has a READ-ONLY token and never
+# writes to the PR. It uploads the comment body + PR number as an artifact;
+# `semver-checks-comment.yml` picks that up and posts it.
+
+name: Semver checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # need the base commit for --baseline-rev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-semver-checks
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run cargo-semver-checks
+        id: semver
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          cargo semver-checks --baseline-rev "$BASE_SHA" --color never > semver.log 2>&1
+          status=$?
+          set -e
+
+          mkdir -p out
+          {
+            if [ "$status" -eq 0 ]; then
+              echo "### ✅ cargo-semver-checks: no semver violations"
+            else
+              echo "### ❌ cargo-semver-checks found semver violations"
+            fi
+            echo
+            echo "Compared against \`$BASE_REF\` ($BASE_SHA)."
+            echo
+            echo "<details><summary>Full output</summary>"
+            echo
+            echo '```'
+            # GitHub comments are capped at 65,536 chars; leave headroom.
+            head -c 60000 semver.log
+            echo '```'
+            echo "</details>"
+          } > out/comment.md
+          echo "$PR_NUMBER" > out/pr-number
+
+          cat out/comment.md >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Upload comment for the commenter workflow
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semver-comment
+          path: out/
+          retention-days: 1
