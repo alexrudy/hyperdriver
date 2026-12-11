@@ -6,12 +6,13 @@ use futures_util::{
     TryFutureExt,
     future::{Either, MapErr},
 };
-use http::uri::Authority;
 use hyper::{Request, Response, header};
 use thiserror::Error;
 use tower::{Layer, Service};
 
 use chateau::info::TlsConnectionInfo;
+
+use crate::authority::{parse_host_header, unbracket};
 
 /// Error returned by the SNI Middleware.
 #[derive(Debug, Error)]
@@ -129,47 +130,59 @@ where
     }
 }
 
+/// Check every host named by the request against the SNI.
+///
+/// A request can name a host in both the URI and the `Host` header, and a later
+/// service may route on either, so all of them must match. A request which
+/// names no host is allowed.
 fn handle<BIn>(req: &mut Request<BIn>) -> Option<ValidateSNIError> {
     let span = tracing::Span::current();
 
-    // Grab (and own) the host header value
-    let host: Option<Authority> = if req.version() == http::Version::HTTP_2 {
-        req.uri().authority().cloned()
-    } else {
-        req.headers()
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .and_then(|s| s.parse().ok())
-    };
-
     // Grab the TLS connection info
-    let Some(tls) = req.extensions_mut().get_mut::<TlsConnectionInfo>() else {
+    let Some(tls) = req.extensions().get::<TlsConnectionInfo>() else {
         tracing::warn!("Request had no TLS connection info, inferring not a TLS request");
         return None;
     };
 
-    if let Some(sni) = tls
-        .server_name
-        .as_ref()
-        .and_then(|s| s.parse::<Authority>().ok())
-    {
-        if let Some(host) = host {
-            span.record("host", host.to_string());
-            if host.host() != sni.host() {
-                tracing::warn!(header=%host, expected=%sni, "Rejecting request with mismatched SNI and Host");
-                return Some(ValidateSNIError::InvalidSNI {
-                    host: host.to_string(),
-                    sni: sni.to_string(),
-                });
-            } else {
-                tls.validated();
-            }
-        }
-    } else {
+    // Each host as written, with its parsed form if it is valid.
+    let mut hosts = req
+        .uri()
+        .authority()
+        .map(|a| (a.to_string(), Some(a.clone())))
+        .into_iter()
+        .chain(req.headers().get_all(header::HOST).iter().map(|value| {
+            (
+                String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                parse_host_header(value),
+            )
+        }))
+        .peekable();
+
+    let Some(sni) = tls.server_name.as_deref() else {
+        let host = hosts.next().map(|(host, _)| host);
         tracing::warn!(header=?host, "Rejecting request with missing SNI");
         return Some(ValidateSNIError::MissingSNI {
-            host: host.map(|h| h.to_string()).unwrap_or_else(|| "-".into()),
+            host: host.unwrap_or_else(|| "-".into()),
         });
+    };
+
+    // Nothing to validate.
+    hosts.peek()?;
+
+    for (host, authority) in hosts {
+        span.record("host", host.as_str());
+        let matches = authority.is_some_and(|a| unbracket(a.host()).eq_ignore_ascii_case(sni));
+        if !matches {
+            tracing::warn!(header=%host, expected=%sni, "Rejecting request with mismatched SNI and Host");
+            return Some(ValidateSNIError::InvalidSNI {
+                host,
+                sni: sni.to_owned(),
+            });
+        }
+    }
+
+    if let Some(tls) = req.extensions_mut().get_mut::<TlsConnectionInfo>() {
+        tls.validated();
     }
 
     None
@@ -266,5 +279,47 @@ mod tests {
             .insert(header::HOST, "example.com".parse().unwrap());
 
         assert!(handle(&mut req).is_none());
+    }
+
+    fn request(uri: &str, version: http::Version, hosts: &[&str]) -> Request<()> {
+        let mut builder = Request::builder().uri(uri).version(version);
+        for host in hosts {
+            builder = builder.header(header::HOST, *host);
+        }
+        let mut req = builder.body(()).unwrap();
+        req.extensions_mut().insert(TlsConnectionInfo {
+            server_name: Some("example.com".into()),
+            ..tls_connection_info()
+        });
+        req
+    }
+
+    #[test]
+    fn test_handle_rejects_any_mismatched_host() {
+        use http::Version;
+
+        for (uri, version, hosts) in [
+            ("/", Version::HTTP_2, &["other.com"][..]),
+            ("https://other.com/", Version::HTTP_11, &["example.com"]),
+            ("https://example.com/", Version::HTTP_11, &["other.com"]),
+            ("/", Version::HTTP_11, &["example.com", "other.com"]),
+            ("/", Version::HTTP_11, &["other.com/x"]),
+            ("/", Version::HTTP_11, &["other.com@example.com"]),
+        ] {
+            let error = handle(&mut request(uri, version, hosts));
+            assert!(
+                matches!(error, Some(ValidateSNIError::InvalidSNI { .. })),
+                "{version:?} {uri} {hosts:?} should be rejected, got {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_handle_ignores_case_and_port() {
+        let mut req = request("/", http::Version::HTTP_11, &["Example.COM:8443"]);
+
+        assert_eq!(handle(&mut req), None);
+        let tls = req.extensions().get::<TlsConnectionInfo>().unwrap();
+        assert!(tls.validated_server_name);
     }
 }

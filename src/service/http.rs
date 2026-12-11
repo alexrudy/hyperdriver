@@ -72,19 +72,29 @@ where
 pub(super) mod http1 {
 
     use std::fmt;
+    use std::future::{Ready, ready};
     use std::task::{Context, Poll};
 
     use ::http;
+    use futures_util::TryFutureExt as _;
+    use futures_util::future::{Either, MapErr};
     use http::Uri;
-    use http::uri::Scheme;
-    use tower::ServiceExt;
-    use tower::util::MapRequest;
 
     use crate::service::http::HttpProtocol;
 
     use super::HttpConnectionInfo;
 
-    type PreprocessFn<C, B> = fn((C, http::Request<B>)) -> (C, http::Request<B>);
+    /// Error returned when a request can't be sent over HTTP/1.1.
+    #[derive(Debug, thiserror::Error)]
+    pub enum Http1RequestError<E> {
+        /// A `CONNECT` request names its target with the URI authority.
+        #[error("CONNECT request URI has no authority")]
+        MissingAuthority,
+
+        /// Error from the inner service.
+        #[error(transparent)]
+        Connection(E),
+    }
 
     /// A service that checks if the request is HTTP/1.1 compatible.
     #[derive(Debug)]
@@ -93,7 +103,8 @@ pub(super) mod http1 {
         S: tower::Service<(C, http::Request<B>)>,
         C: HttpConnectionInfo<B>,
     {
-        inner: MapRequest<S, PreprocessFn<C, B>>,
+        inner: S,
+        processor: std::marker::PhantomData<fn(C, B)>,
     }
 
     impl<S, C, B> tower::Service<(C, http::Request<B>)> for Http1ChecksService<S, C, B>
@@ -103,16 +114,29 @@ pub(super) mod http1 {
     {
         type Response = S::Response;
 
-        type Error = S::Error;
+        type Error = Http1RequestError<S::Error>;
 
-        type Future = S::Future;
+        type Future = Either<
+            MapErr<S::Future, fn(S::Error) -> Self::Error>,
+            Ready<Result<Self::Response, Self::Error>>,
+        >;
 
         fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-            self.inner.poll_ready(cx)
+            self.inner
+                .poll_ready(cx)
+                .map_err(Http1RequestError::Connection)
         }
 
-        fn call(&mut self, req: (C, http::Request<B>)) -> Self::Future {
-            self.inner.call(req)
+        fn call(&mut self, (conn, mut req): (C, http::Request<B>)) -> Self::Future {
+            if conn.version() == HttpProtocol::Http1 && set_request_target(&mut req).is_err() {
+                return Either::Right(ready(Err(Http1RequestError::MissingAuthority)));
+            }
+
+            Either::Left(
+                self.inner
+                    .call((conn, req))
+                    .map_err(Http1RequestError::Connection),
+            )
         }
     }
 
@@ -124,6 +148,7 @@ pub(super) mod http1 {
         fn clone(&self) -> Self {
             Self {
                 inner: self.inner.clone(),
+                processor: std::marker::PhantomData,
             }
         }
     }
@@ -136,7 +161,8 @@ pub(super) mod http1 {
         /// Create a new `Http1ChecksService`.
         pub fn new(service: S) -> Self {
             Self {
-                inner: service.map_request(check_http1_request),
+                inner: service,
+                processor: std::marker::PhantomData,
             }
         }
     }
@@ -185,55 +211,30 @@ pub(super) mod http1 {
         }
     }
 
-    fn check_http1_request<C, B>((conn, mut req): (C, http::Request<B>)) -> (C, http::Request<B>)
-    where
-        C: HttpConnectionInfo<B>,
-    {
-        if conn.version() != HttpProtocol::Http1 {
-            return (conn, req);
-        }
+    /// A `CONNECT` request URI without an authority.
+    #[derive(Debug, PartialEq, Eq)]
+    struct MissingAuthority;
 
+    /// Rewrite the request URI into the form HTTP/1.1 sends: authority-form
+    /// for `CONNECT`, and origin-form for everything else.
+    fn set_request_target<B>(req: &mut http::Request<B>) -> Result<(), MissingAuthority> {
         if req.method() == http::Method::CONNECT {
-            authority_form(req.uri_mut());
-
-            // If the URI is to HTTPS, and the connector claimed to be a proxy,
-            // then it *should* have tunneled, and so we don't want to send
-            // absolute-form in that case.
-            if req.uri().scheme() == Some(&Scheme::HTTPS) {
-                origin_form(req.uri_mut());
-            }
-        } else if req.uri().scheme().is_none() || req.uri().authority().is_none() {
-            absolute_form(req.uri_mut());
+            authority_form(req.uri_mut())
         } else {
             origin_form(req.uri_mut());
+            Ok(())
         }
-
-        (conn, req)
     }
 
     /// Convert the URI to authority-form, if it is not already.
     ///
     /// This is the form of the URI with just the authority and a default
     /// path and scheme. This is used in HTTP/1 CONNECT requests.
-    fn authority_form(uri: &mut Uri) {
-        *uri = match uri.authority() {
-            Some(auth) => {
-                let mut parts = ::http::uri::Parts::default();
-                parts.authority = Some(auth.clone());
-                Uri::from_parts(parts).expect("authority is valid")
-            }
-            None => {
-                unreachable!("authority_form with relative uri");
-            }
-        };
-    }
-
-    fn absolute_form(uri: &mut Uri) {
-        debug_assert!(uri.scheme().is_some(), "absolute_form needs a scheme");
-        debug_assert!(
-            uri.authority().is_some(),
-            "absolute_form needs an authority"
-        );
+    fn authority_form(uri: &mut Uri) -> Result<(), MissingAuthority> {
+        let mut parts = ::http::uri::Parts::default();
+        parts.authority = Some(uri.authority().ok_or(MissingAuthority)?.clone());
+        *uri = Uri::from_parts(parts).expect("authority is valid");
+        Ok(())
     }
 
     /// Convert the URI to origin-form, if it is not already.
@@ -281,31 +282,30 @@ pub(super) mod http1 {
             assert_eq!(uri, "/");
         }
 
+        fn target(method: http::Method, uri: &str) -> Result<String, MissingAuthority> {
+            let mut req = http::Request::builder()
+                .method(method)
+                .uri(uri)
+                .body(())
+                .unwrap();
+            set_request_target(&mut req)?;
+            Ok(req.uri().to_string())
+        }
+
         #[test]
-        fn test_absolute_form() {
-            let mut uri = "http://example.com".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "http://example.com");
+        fn test_request_target() {
+            use http::Method;
 
-            let mut uri = "http://example.com:8080".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "http://example.com:8080");
+            let get = |uri| target(Method::GET, uri).unwrap();
+            assert_eq!(get("http://example.com/path?query"), "/path?query");
+            assert_eq!(get("/path?query"), "/path?query");
+            assert_eq!(get("*"), "*");
 
-            let mut uri = "https://example.com/some/path?query".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "https://example.com/some/path?query");
-
-            let mut uri = "https://example.com:8443".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "https://example.com:8443");
-
-            let mut uri = "http://example.com:443".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "http://example.com:443");
-
-            let mut uri = "https://example.com:80".parse().unwrap();
-            absolute_form(&mut uri);
-            assert_eq!(uri, "https://example.com:80");
+            assert_eq!(
+                target(Method::CONNECT, "https://example.com:443/").unwrap(),
+                "example.com:443"
+            );
+            assert_eq!(target(Method::CONNECT, "/path"), Err(MissingAuthority));
         }
     }
 }

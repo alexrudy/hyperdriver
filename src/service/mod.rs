@@ -11,8 +11,6 @@ mod timeout;
 
 pub use self::error::{MaybeErrorFuture, PreprocessLayer, PreprocessService};
 #[cfg(feature = "client")]
-pub(crate) use self::host::is_secure_scheme;
-#[cfg(feature = "client")]
 pub use self::host::{SetHostHeader, SetHostHeaderLayer};
 #[cfg(feature = "client")]
 pub use self::http::http1::{Http1ChecksLayer, Http1ChecksService};

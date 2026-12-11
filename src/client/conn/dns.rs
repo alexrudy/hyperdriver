@@ -10,6 +10,8 @@ use futures_util::Future;
 use pin_project::{pin_project, pinned_drop};
 use tokio::task::JoinHandle;
 
+use crate::authority;
+
 /// GetAddrInfo based resolver.
 ///
 /// This resolver uses the `getaddrinfo` system call to resolve
@@ -55,24 +57,17 @@ impl<B> tower::Service<&http::Request<B>> for GaiResolver {
 }
 
 fn get_host_and_port(uri: &http::Uri) -> Result<(Box<str>, u16), io::Error> {
-    let host = uri.host().ok_or(io::Error::new(
+    let host = authority::host(uri).ok_or(io::Error::new(
         io::ErrorKind::InvalidData,
         "missing host in URI",
     ))?;
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let port = match uri.port_u16() {
-        Some(port) => port,
-        None => match uri.scheme_str() {
-            Some("http") => 80,
-            Some("https") => 443,
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "missing port in URI for non-http(s) scheme",
-                ));
-            }
-        },
-    };
+    let port = uri
+        .port_u16()
+        .or_else(|| authority::default_port(uri))
+        .ok_or(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing port in URI, and its scheme has no default",
+        ))?;
 
     Ok((host.into(), port))
 }
@@ -259,3 +254,24 @@ pub trait FirstAddrExt {
 }
 
 impl<R> FirstAddrExt for R {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_and_port_from_uri() {
+        for (uri, host, port) in [
+            ("http://localhost/", "localhost", 80),
+            ("https://localhost/", "localhost", 443),
+            ("ws://localhost/", "localhost", 80),
+            ("wss://localhost/", "localhost", 443),
+            ("wss://[::1]:8443/", "::1", 8443),
+        ] {
+            let parsed = get_host_and_port(&http::Uri::from_static(uri)).unwrap();
+            assert_eq!(parsed, (host.into(), port), "{uri}");
+        }
+
+        assert!(get_host_and_port(&http::Uri::from_static("ftp://localhost/")).is_err());
+    }
+}

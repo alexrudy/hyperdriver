@@ -112,6 +112,7 @@ use std::{fmt, future::Future, pin::Pin};
 
 use tracing::dispatcher;
 
+mod authority;
 pub mod body;
 pub mod bridge;
 #[cfg(feature = "client")]
