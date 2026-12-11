@@ -2,6 +2,7 @@
 //!
 //! This middleware applies to the request stack, but recieves the connection info from the acceptor stack.
 
+use std::marker::PhantomData;
 use std::{fmt, task::Poll};
 
 use hyper::{Request, Response};
@@ -24,14 +25,13 @@ pub use tls::{
 /// # use hyperdriver::info::ConnectionInfo;
 /// # use hyperdriver::server::conn::MakeServiceConnectionInfoLayer;
 /// # use tower::Layer;
-/// # use std::net::SocketAddr;
 /// # use tower::service_fn;
 /// use tower::make::Shared;
 ///
 /// # async fn make_service_with_layer() {
 ///
 /// let service = service_fn(|req: http::Request<Body>| async move {
-///    let info = req.extensions().get::<ConnectionInfo<SocketAddr>>().unwrap();
+///    let info = req.extensions().get::<ConnectionInfo>().unwrap();
 ///    println!("Connection info: {:?}", info);
 ///    Ok::<_, Infallible>(http::Response::new(Body::from("Hello, World!")))
 /// });
@@ -130,7 +130,8 @@ mod future {
     {
         #[pin]
         inner: S::Future,
-        info: Option<ConnectionInfo<IO::Addr>>,
+        info: ConnectionInfo,
+        _address: PhantomData<IO::Addr>,
     }
 
     impl<S, IO> MakeServiceConnectionInfoFuture<S, IO>
@@ -141,7 +142,8 @@ mod future {
         pub(super) fn new(inner: S::Future, info: ConnectionInfo<IO::Addr>) -> Self {
             Self {
                 inner,
-                info: Some(info),
+                info: info.erase(),
+                _address: PhantomData,
             }
         }
     }
@@ -162,7 +164,8 @@ mod future {
             match this.inner.poll(cx) {
                 Poll::Ready(Ok(inner)) => Poll::Ready(Ok(ConnectionWithInfo {
                     inner,
-                    info: this.info.take(),
+                    info: this.info.clone(),
+                    _address: PhantomData,
                 })),
                 Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
                 Poll::Pending => Poll::Pending,
@@ -177,7 +180,8 @@ mod future {
 #[derive(Debug, Clone)]
 pub struct ConnectionWithInfo<S, A> {
     inner: S,
-    info: Option<ConnectionInfo<A>>,
+    info: ConnectionInfo,
+    _address: PhantomData<A>,
 }
 
 impl<S, A, BIn, BOut> Service<Request<BIn>> for ConnectionWithInfo<S, A>
@@ -199,16 +203,7 @@ where
     fn call(&mut self, mut req: Request<BIn>) -> Self::Future {
         let next = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, next);
-
-        if let Some(info) = self.info.take() {
-            tracing::trace!(
-                "Inserting connection info {}",
-                std::any::type_name_of_val(&info),
-            );
-            req.extensions_mut().insert(info.erase());
-        } else {
-            tracing::error!("Connection called twice, info is not available");
-        }
+        req.extensions_mut().insert(self.info.clone());
         inner.call(req)
     }
 }
