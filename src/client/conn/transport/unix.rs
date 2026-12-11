@@ -14,6 +14,7 @@ pub use chateau::client::conn::transport::unix::{
 };
 use chateau::stream::unix::{UnixAddr, UnixStream};
 
+use super::TransportTls;
 use crate::BoxFuture;
 
 /// Transport which looks up the target unix address in the request extensions.
@@ -32,6 +33,12 @@ impl<T> UnixExtensionTransport<T> {
     /// Create a new UnixExtension transport from a unix transport.
     pub fn new(transport: T) -> Self {
         Self { transport }
+    }
+}
+
+impl<T: TransportTls> TransportTls for UnixExtensionTransport<T> {
+    fn provides_tls(&self) -> bool {
+        self.transport.provides_tls()
     }
 }
 

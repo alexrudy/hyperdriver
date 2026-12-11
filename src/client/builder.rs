@@ -21,6 +21,7 @@ use super::conn::dns::GaiResolver;
 use super::conn::protocol::auto;
 use crate::BoxError;
 use crate::client::UriKey;
+use crate::client::conn::transport::TransportTls;
 #[cfg(feature = "tls")]
 use crate::client::conn::{AutoTlsTransport, tls::future::TransportBraidFuture};
 #[cfg(feature = "tls")]
@@ -30,6 +31,8 @@ use crate::service::IncomingResponseLayer;
 use crate::service::OptionLayerExt;
 use crate::service::TimeoutLayer;
 use crate::service::{Http1ChecksLayer, Http2ChecksLayer, HttpConnectionInfo, SetHostHeaderLayer};
+#[cfg(not(feature = "tls"))]
+use crate::service::{PreprocessLayer, is_secure_scheme};
 use chateau::client::ConnectionPoolLayer;
 use chateau::client::conn::Connection;
 use chateau::client::conn::Protocol;
@@ -159,6 +162,9 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
 #[cfg(feature = "tls")]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
     /// Disable TLS
+    ///
+    /// Requests for `https` and `wss` URIs will fail, unless the transport
+    /// [provides TLS](TransportTls) itself.
     pub fn without_tls(mut self) -> Self {
         self.tls = TlsSetting::Explicit(None);
         self
@@ -412,7 +418,7 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
 #[cfg(not(feature = "tls"))]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut>
 where
-    T: Transport<http::Request<BIn>> + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<BIn>> + TransportTls + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<BIn>>>::IO:
         PoolableStream + tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -465,6 +471,17 @@ where
             .layer(Http1ChecksLayer::new())
             .service(ClientExecutorService::new());
 
+        // Applied below the redirect layer, so that redirects are checked too.
+        let provides_tls = self.transport.provides_tls();
+        let require_tls = PreprocessLayer::new(move |request: http::Request<BIn>| {
+            if !provides_tls && is_secure_scheme(request.uri()) {
+                return Err(super::Error::Transport(
+                    "TLS is not enabled, can't connect to https: enable the `tls` feature".into(),
+                ));
+            }
+            Ok(request)
+        });
+
         let middleware = self
             .builder
             .layer(SharedService::layer())
@@ -482,6 +499,7 @@ where
 
         SharedService::new(
             middleware
+                .layer(require_tls)
                 .map_err(super::Error::from)
                 .layer(
                     ConnectionPoolLayer::<_, _, http::Request<BIn>, UriKey>::new(
@@ -498,7 +516,7 @@ where
 #[cfg(feature = "tls")]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut>
 where
-    T: Transport<http::Request<BIn>> + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<BIn>> + TransportTls + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<BIn>>>::IO: PoolableStream + HasConnectionInfo + AsyncRead + AsyncWrite + Unpin,
     <<T as Transport<http::Request<BIn>>>::IO as HasConnectionInfo>::Addr: Clone + Send + Unpin,
@@ -581,7 +599,7 @@ where
 #[cfg(not(feature = "tls"))]
 impl< T, P, RP, S> Builder<T, P, RP, S, crate::Body, crate::Body>
 where
-    T: Transport<http::Request<crate::Body>> + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<crate::Body>> + TransportTls + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<crate::Body>>>::IO: PoolableStream + tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     <<T as Transport<http::Request<crate::Body>>>::IO as HasConnectionInfo>::Addr: Unpin + Clone + Send,
@@ -609,7 +627,7 @@ where
 #[cfg(feature = "tls")]
 impl<T, P, RP, S> Builder<T, P, RP, S, crate::Body, crate::Body>
 where
-    T: Transport<http::Request<crate::Body>> + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<crate::Body>> + TransportTls + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     AutoTlsTransport<T>: Transport<
             http::Request<crate::Body>,

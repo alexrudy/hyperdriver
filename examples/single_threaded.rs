@@ -26,6 +26,7 @@ use hyperdriver::bridge::service::TowerHyperService;
 use hyperdriver::client::conn::AutoTlsTransport;
 use hyperdriver::client::conn::dns::GaiResolver;
 use hyperdriver::client::conn::protocol::auto;
+use hyperdriver::client::conn::transport::TransportTls;
 use hyperdriver::client::{ConnectionPoolLayer, UriKey};
 use hyperdriver::info::HasConnectionInfo;
 use hyperdriver::server::Accept;
@@ -394,6 +395,12 @@ impl Accept for AcceptNotSend {
 #[derive(Clone)]
 struct TransportNotSend {
     tcp: TcpTransport<GaiResolver>,
+}
+
+impl TransportTls for TransportNotSend {
+    fn provides_tls(&self) -> bool {
+        false
+    }
 }
 
 impl<B> Transport<http::Request<B>> for TransportNotSend

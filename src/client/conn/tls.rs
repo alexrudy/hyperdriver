@@ -14,6 +14,8 @@ use tokio::io::AsyncRead;
 use tokio::io::AsyncWrite;
 
 use crate::client::conn::Stream;
+use crate::client::conn::transport::TransportTls;
+use crate::service::is_secure_scheme;
 #[cfg(feature = "tls")]
 use chateau::client::conn::transport::tls::TlsTransport;
 use chateau::info::HasConnectionInfo;
@@ -33,6 +35,12 @@ impl<T> HttpTlsTransport<T> {
         Self {
             transport: TlsTransport::new(transport, config),
         }
+    }
+}
+
+impl<T> TransportTls for HttpTlsTransport<T> {
+    fn provides_tls(&self) -> bool {
+        true
     }
 }
 
@@ -72,6 +80,10 @@ enum InnerBraid<T> {
 }
 
 /// A transport that can be used to connect to a remote server, with optional TLS support.
+///
+/// Without a TLS configuration, connecting to an `https` or `wss` URI fails with
+/// [`TlsConnectionError::TlsDisabled`], unless the inner transport
+/// [provides TLS](TransportTls) itself.
 #[derive(Debug, Clone)]
 pub struct AutoTlsTransport<T> {
     braid: InnerBraid<T>,
@@ -183,9 +195,19 @@ impl<T> AutoTlsTransport<T> {
     }
 }
 
+impl<T: TransportTls> TransportTls for AutoTlsTransport<T> {
+    fn provides_tls(&self) -> bool {
+        match &self.braid {
+            InnerBraid::Plain(inner) => inner.provides_tls(),
+            #[cfg(feature = "tls")]
+            InnerBraid::Tls(_) => true,
+        }
+    }
+}
+
 impl<B, T> tower::Service<&http::Request<B>> for AutoTlsTransport<T>
 where
-    T: Transport<http::Request<B>> + Sync + Send + 'static,
+    T: Transport<http::Request<B>> + TransportTls + Sync + Send + 'static,
     <T as Transport<http::Request<B>>>::IO: HasConnectionInfo + AsyncRead + AsyncWrite + Unpin,
     <<T as Transport<http::Request<B>>>::IO as HasConnectionInfo>::Addr: Clone + Send + Unpin,
 {
@@ -221,6 +243,16 @@ where
         let tls_domain = get_tls_domain(request);
 
         match (&mut self.braid, tls_domain) {
+            #[cfg(feature = "tls")]
+            (InnerBraid::Plain(inner), _)
+                if is_secure_scheme(request.uri()) && !inner.provides_tls() =>
+            {
+                self::future::TransportBraidFuture::from_tls(
+                    chateau::client::conn::transport::tls::future::TlsConnectionFuture::error(
+                        TlsConnectionError::TlsDisabled,
+                    ),
+                )
+            }
             (InnerBraid::Plain(inner), _) => {
                 tracing::trace!("connecting without TLS");
                 self::future::TransportBraidFuture::from_plain(inner.connect(request))
@@ -255,11 +287,10 @@ fn get_host<B>(request: &http::Request<B>) -> Option<String> {
 pub(in crate::client) fn get_tls_domain<B>(request: &http::Request<B>) -> Option<String> {
     //TODO: Allow overriding configuration here via request extensions
 
-    match request.uri().scheme() {
-        Some(scheme) if *scheme == http::uri::Scheme::HTTPS => get_host(request),
-        Some(scheme) if scheme.as_str() == "wss" => get_host(request),
-        Some(_) => None,
-        None => None,
+    if is_secure_scheme(request.uri()) {
+        get_host(request)
+    } else {
+        None
     }
 }
 

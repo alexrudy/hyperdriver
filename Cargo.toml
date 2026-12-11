@@ -167,6 +167,11 @@ path = "tests/client/custombody.rs"
 required-features = ["server", "client", "stream"]
 
 [[test]]
+name = "client-require-tls"
+path = "tests/client/require_tls.rs"
+required-features = ["server", "client", "stream"]
+
+[[test]]
 name = "client-unix"
 path = "tests/client/unix.rs"
 required-features = ["server", "client", "stream"]
