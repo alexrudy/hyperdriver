@@ -290,7 +290,9 @@ where
             ready!(Pin::new(this.io.as_mut().unwrap()).poll_read(cx, buf.unfilled()))?;
             *this.filled = buf.filled().len();
 
-            if buf.filled().len() == len || buf.filled()[len..] != HTTP2_PREFIX[len..] {
+            if buf.filled().len() == len
+                || buf.filled()[len..] != HTTP2_PREFIX[len..buf.filled().len()]
+            {
                 *this.version = HttpProtocol::Http1;
                 break;
             }
@@ -305,6 +307,9 @@ where
 #[cfg(test)]
 mod tests {
 
+    use std::pin::pin;
+
+    use futures_util::{FutureExt, poll};
     use tokio::io::{AsyncReadExt, AsyncWriteExt as _};
 
     use crate::bridge::io::TokioIo;
@@ -370,5 +375,29 @@ mod tests {
         let mut io = TokioIo::new(rewind);
         tokio::try_join!(srv.shutdown(), io.read_to_end(&mut buf)).unwrap();
         assert_eq!(b"GET / HTTP/1.1\r\n\r\n", buf.as_slice());
+    }
+
+    #[tokio::test]
+    async fn test_read_version_h2_partial_data() {
+        let (io, mut srv) = tokio::io::duplex(1024);
+
+        srv.write_all(&HTTP2_PREFIX[..5]).await.unwrap();
+        srv.flush().await.unwrap();
+
+        let mut read_version = pin!(ReadVersion::new(TokioIo::new(io)));
+        assert!(poll!(read_version.as_mut()).is_pending());
+        srv.write_all(&HTTP2_PREFIX[5..]).await.unwrap();
+        srv.flush().await.unwrap();
+
+        let (version, rewind) = read_version.now_or_never().unwrap().unwrap();
+
+        assert_eq!(version, HttpProtocol::Http2);
+
+        let (mut io, prefix) = rewind.into_parts();
+        assert_eq!(prefix.as_deref(), Some(HTTP2_PREFIX));
+
+        let mut buf = Vec::new();
+        tokio::try_join!(srv.shutdown(), io.read_to_end(&mut buf)).unwrap();
+        assert!(buf.is_empty());
     }
 }
