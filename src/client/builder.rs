@@ -32,7 +32,7 @@ use crate::service::OptionLayerExt;
 use crate::service::TimeoutLayer;
 use crate::service::{Http1ChecksLayer, Http2ChecksLayer, HttpConnectionInfo, SetHostHeaderLayer};
 #[cfg(not(feature = "tls"))]
-use crate::service::{PreprocessLayer, is_secure_scheme};
+use crate::{authority::is_secure_scheme, service::PreprocessLayer};
 use chateau::client::ConnectionPoolLayer;
 use chateau::client::conn::Connection;
 use chateau::client::conn::Protocol;

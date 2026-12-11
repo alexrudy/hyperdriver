@@ -7,15 +7,16 @@ use std::sync::Arc;
 use chateau::client::conn::Transport;
 #[cfg(feature = "tls")]
 use chateau::client::conn::transport::TlsConnectionError;
+#[cfg(feature = "tls")]
 use chateau::client::conn::transport::TlsRequest;
 #[cfg(feature = "tls")]
 use rustls::client::ClientConfig;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncWrite;
 
+use crate::authority;
 use crate::client::conn::Stream;
 use crate::client::conn::transport::TransportTls;
-use crate::service::is_secure_scheme;
 #[cfg(feature = "tls")]
 use chateau::client::conn::transport::tls::TlsTransport;
 use chateau::info::HasConnectionInfo;
@@ -66,7 +67,7 @@ where
     fn call(&mut self, request: &http::Request<B>) -> Self::Future {
         let tls_domain = get_tls_domain(request);
 
-        let future = self.transport.call(TlsRequest::new(request, tls_domain));
+        let future = connect_tls(&mut self.transport, request, tls_domain);
         self::future::TransportBraidFuture::from_tls(future)
     }
 }
@@ -245,7 +246,7 @@ where
         match (&mut self.braid, tls_domain) {
             #[cfg(feature = "tls")]
             (InnerBraid::Plain(inner), _)
-                if is_secure_scheme(request.uri()) && !inner.provides_tls() =>
+                if authority::is_secure_scheme(request.uri()) && !inner.provides_tls() =>
             {
                 self::future::TransportBraidFuture::from_tls(
                     chateau::client::conn::transport::tls::future::TlsConnectionFuture::error(
@@ -260,9 +261,11 @@ where
             #[cfg(feature = "tls")]
             (InnerBraid::Tls(inner), Some(domain)) => {
                 tracing::trace!("connecting with TLS");
-                self::future::TransportBraidFuture::from_tls(
-                    inner.call(TlsRequest::new(request, Some(domain))),
-                )
+                self::future::TransportBraidFuture::from_tls(connect_tls(
+                    inner,
+                    request,
+                    Some(domain),
+                ))
             }
             #[cfg(feature = "tls")]
             (InnerBraid::Tls(inner), None) => {
@@ -275,23 +278,48 @@ where
     }
 }
 
-fn get_host<B>(request: &http::Request<B>) -> Option<String> {
-    request
-        .headers()
-        .get(http::header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .or_else(|| request.uri().host())
-        .map(|h| h.to_owned())
-}
-
+/// The name to verify the server's certificate against, if the request needs TLS.
+///
+/// This comes from the URI alone, which is also what identifies a pooled
+/// connection. A `Host` header does not change it.
 pub(in crate::client) fn get_tls_domain<B>(request: &http::Request<B>) -> Option<String> {
     //TODO: Allow overriding configuration here via request extensions
 
-    if is_secure_scheme(request.uri()) {
-        get_host(request)
+    if authority::is_secure_scheme(request.uri()) {
+        authority::host(request.uri()).map(str::to_owned)
     } else {
         None
     }
+}
+
+/// Start a TLS connection to `domain`.
+///
+/// A name which TLS can't use is returned as an error here, because
+/// `TlsTransport` panics on one.
+#[cfg(feature = "tls")]
+fn connect_tls<B, T>(
+    transport: &mut TlsTransport<T>,
+    request: &http::Request<B>,
+    domain: Option<String>,
+) -> chateau::client::conn::transport::tls::future::TlsConnectionFuture<T, http::Request<B>>
+where
+    T: Transport<http::Request<B>> + Sync + Send + 'static,
+    <T as Transport<http::Request<B>>>::IO: HasConnectionInfo + AsyncRead + AsyncWrite + Unpin,
+    <<T as Transport<http::Request<B>>>::IO as HasConnectionInfo>::Addr: Clone + Send + Unpin,
+{
+    use chateau::client::conn::transport::tls::future::TlsConnectionFuture;
+
+    let invalid = domain.as_deref().and_then(|name| {
+        let error = rustls::pki_types::ServerName::try_from(name).err()?;
+        Some(format!("invalid TLS server name {name:?}: {error}"))
+    });
+
+    if let Some(message) = invalid {
+        let error = std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
+        return TlsConnectionFuture::error(TlsConnectionError::Handshake(error));
+    }
+
+    tower::Service::call(transport, TlsRequest::new(request, domain))
 }
 
 pub(in crate::client) mod future {
@@ -394,5 +422,43 @@ pub(in crate::client) mod future {
                 InnerBraidFutureProj::Plain(fut) => fut.poll(cx).map_ok(super::Stream::new),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn domain(uri: &str, host: Option<&str>) -> Option<String> {
+        let mut request = http::Request::get(uri);
+        if let Some(host) = host {
+            request = request.header(http::header::HOST, host);
+        }
+        get_tls_domain(&request.body(()).unwrap())
+    }
+
+    #[test]
+    fn tls_domain_ignores_host_header() {
+        for host in ["example.com", "example.com:8443"] {
+            assert_eq!(
+                domain("https://127.0.0.1:8443/", Some(host)).as_deref(),
+                Some("127.0.0.1")
+            );
+        }
+    }
+
+    #[test]
+    fn tls_domain_for_ipv6_literal() {
+        assert_eq!(domain("https://[::1]:8443/", None).as_deref(), Some("::1"));
+    }
+
+    #[test]
+    fn tls_domain_requires_secure_scheme() {
+        assert_eq!(
+            domain("wss://example.com/", None).as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(domain("http://example.com/", None), None);
+        assert_eq!(domain("/path", None), None);
     }
 }

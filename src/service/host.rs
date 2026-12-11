@@ -4,24 +4,15 @@ use http::HeaderValue;
 use http::Uri;
 use http::uri::Port;
 
+use crate::authority::default_port;
 use crate::service::http::HttpProtocol;
 
 use super::http::HttpConnectionInfo;
 
-/// Returns true if the URI scheme is presumed secure.
-pub(crate) fn is_secure_scheme(uri: &Uri) -> bool {
-    uri.scheme_str()
-        .map(|scheme_str| matches!(scheme_str, "wss" | "https"))
-        .unwrap_or_default()
-}
-
 /// Returns the port if it is not the default port for the scheme.
 fn get_non_default_port(uri: &Uri) -> Option<Port<&str>> {
-    match (uri.port().map(|p| p.as_u16()), is_secure_scheme(uri)) {
-        (Some(443), true) => None,
-        (Some(80), false) => None,
-        _ => uri.port(),
-    }
+    uri.port()
+        .filter(|port| Some(port.as_u16()) != default_port(uri))
 }
 
 /// Set the Host header on the request if it is not already set,
@@ -176,21 +167,6 @@ mod tests {
             request.headers().get(http::header::HOST).unwrap(),
             "example.com:8443"
         );
-    }
-
-    #[test]
-    fn test_is_secure_scheme() {
-        let uri = "http://example.com".parse().unwrap();
-        assert!(!is_secure_scheme(&uri));
-
-        let uri = "https://example.com".parse().unwrap();
-        assert!(is_secure_scheme(&uri));
-
-        let uri = "ws://example.com".parse().unwrap();
-        assert!(!is_secure_scheme(&uri));
-
-        let uri = "wss://example.com".parse().unwrap();
-        assert!(is_secure_scheme(&uri));
     }
 
     #[test]
