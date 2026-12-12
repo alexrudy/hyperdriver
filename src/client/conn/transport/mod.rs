@@ -2,11 +2,11 @@
 //!
 //! Transports are responsible for establishing a connection to a remote server, shuffling bytes back and forth,
 
-mod security;
+mod http_transport;
 #[cfg(target_family = "unix")]
 pub mod unix;
 
-pub use self::security::{DeclareTls, TransportTls};
+pub use self::http_transport::{DeclareTransport, HttpTransport};
 
 pub use chateau::client::conn::transport::duplex;
 #[cfg(feature = "tls")]

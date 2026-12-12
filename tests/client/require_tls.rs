@@ -8,8 +8,9 @@ use chateau::stream::duplex::DuplexClient;
 use futures_util::StreamExt as _;
 use hyperdriver::bridge::io::TokioIo;
 use hyperdriver::bridge::rt::TokioExecutor;
+use hyperdriver::client::Origin;
 use hyperdriver::client::conn::protocol::Http2Builder;
-use hyperdriver::client::conn::transport::DeclareTls;
+use hyperdriver::client::conn::transport::DeclareTransport;
 use hyperdriver::{Body, Client};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
@@ -104,6 +105,20 @@ async fn allows_plaintext_schemes_without_tls() {
     assert_eq!(status, http::StatusCode::OK);
 }
 
+/// Schemes are not case sensitive.
+#[tokio::test]
+async fn refuses_uppercase_secure_schemes_without_tls() {
+    let (server, mut connections) = plaintext_server(ok);
+    let mut client = Client::builder()
+        .with_transport(DuplexTransport::new(1024, server))
+        .with_auto_http()
+        .without_tls()
+        .build();
+
+    assert_tls_error(get(&mut client, "WSS://example.com/").await);
+    assert!(connections.try_recv().is_err(), "nothing should connect");
+}
+
 #[tokio::test]
 async fn refuses_redirect_to_https() {
     let (server, mut connections) = plaintext_server(|| {
@@ -133,7 +148,10 @@ async fn allows_https_when_the_transport_provides_tls() {
     let (server, _connections) = plaintext_server(ok);
     // The duplex stream stands in for a transport which encrypts by itself.
     let mut client = Client::builder()
-        .with_transport(DeclareTls::new(DuplexTransport::new(1024, server), true))
+        .with_transport(DeclareTransport::<_, Origin>::new(
+            DuplexTransport::new(1024, server),
+            true,
+        ))
         .with_auto_http()
         .without_tls()
         .build();
