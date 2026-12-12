@@ -3,6 +3,8 @@
 use std::fmt;
 use std::future::Future;
 use std::io;
+use std::ops::Deref;
+use std::ops::DerefMut;
 use std::pin::Pin;
 use std::task::Context;
 use std::task::Poll;
@@ -135,6 +137,20 @@ impl Http1Builder {
     }
 }
 
+impl Deref for Http1Builder {
+    type Target = http1::Builder;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Http1Builder {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
 impl Default for Http1Builder {
     fn default() -> Self {
         Self::new()
@@ -248,6 +264,20 @@ impl<E> Http2Builder<E> {
     /// Create a new HTTP2 builder from an executor.
     pub fn new(executor: E) -> Self {
         Http2Builder(http2::Builder::new(executor))
+    }
+}
+
+impl<E> Deref for Http2Builder<E> {
+    type Target = http2::Builder<E>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<E> DerefMut for Http2Builder<E> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
     }
 }
 

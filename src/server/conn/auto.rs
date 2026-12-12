@@ -49,7 +49,14 @@ pub struct Builder<E = TokioExecutor> {
 
 impl Default for Builder {
     fn default() -> Self {
-        Self::new(TokioExecutor::new())
+        let executor = TokioExecutor::new();
+        let mut http2 = http2::Builder::new(executor);
+        http2.timer(executor);
+
+        let mut http1 = http1::Builder::new();
+        http1.timer(executor);
+
+        Self { http1, http2 }
     }
 }
 
@@ -60,6 +67,16 @@ impl<E> Builder<E> {
             http1: http1::Builder::new(),
             http2: http2::Builder::new(executor),
         }
+    }
+
+    /// Set the timer for both HTTP/1.1 and HTTP/2.
+    pub fn timer<M>(&mut self, timer: M) -> &mut Self
+    where
+        M: hyper::rt::Timer + Clone + Send + Sync + 'static,
+    {
+        self.http1.timer(timer.clone());
+        self.http2.timer(timer);
+        self
     }
 
     /// Get a reference to the HTTP/1.1 configuration.
