@@ -84,11 +84,18 @@ impl<A, S, B, E> ServerProtocolExt<A, S, B, E> for Server<A, NeedsProtocol, S, B
     }
 
     fn with_http1(self) -> Server<A, Http1Builder, S, B, E> {
-        self.with_protocol(http1::Builder::new().into())
+        let executor = TokioExecutor::new();
+        let mut http1 = http1::Builder::new();
+        http1.timer(executor);
+        self.with_protocol(http1.into())
     }
 
     fn with_http2(self) -> Server<A, Http2Builder<TokioExecutor>, S, B, E> {
-        self.with_protocol(http2::Builder::new(TokioExecutor::new()).into())
+        let executor = TokioExecutor::new();
+        let mut http2 = http2::Builder::new(executor);
+        http2.timer(executor);
+
+        self.with_protocol(http2.into())
     }
 }
 

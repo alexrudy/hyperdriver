@@ -312,9 +312,12 @@ where
 
 impl<B> Default for AlpnHttpConnectionBuilder<B> {
     fn default() -> Self {
+        let executor = TokioExecutor::new();
+        let mut http2 = hyper::client::conn::http2::Builder::new(executor);
+        http2.timer(executor);
         Self {
             http1: hyper::client::conn::http1::Builder::new(),
-            http2: hyper::client::conn::http2::Builder::new(TokioExecutor::new()),
+            http2,
             initial_protocol: HttpProtocol::Http1,
             _body: PhantomData,
         }
