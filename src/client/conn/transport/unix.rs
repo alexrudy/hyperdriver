@@ -3,10 +3,13 @@
 //! This module contains the [`UnixExtensionTransport`] type, which is a [`tower::Service`] that connects to
 //! Unix domain sockets. Unlike TCP transports, Unix sockets use filesystem paths as addresses.
 //!
-//! The transport extracts the socket path from the URI authority or path component and establishes
-//! a connection to the Unix domain socket at that location.
+//! The transport takes the socket address from a [`UnixAddr`]
+//! request extension. Pooled connections are only reused for requests with the same
+//! address, see [`UnixKey`].
 
 use std::future::Future;
+
+use chateau::client::pool::{Key, KeyError};
 
 pub use chateau::client::conn::transport::unix::{
     StaticAddressUnixTransport, UnixConnectionError, UnixRequest, UnixTransport,
@@ -14,8 +17,9 @@ pub use chateau::client::conn::transport::unix::{
 };
 use chateau::stream::unix::{UnixAddr, UnixStream};
 
-use super::TransportTls;
+use super::HttpTransport;
 use crate::BoxFuture;
+use crate::client::Origin;
 
 /// Transport which looks up the target unix address in the request extensions.
 #[derive(Debug, Clone)]
@@ -36,9 +40,43 @@ impl<T> UnixExtensionTransport<T> {
     }
 }
 
-impl<T: TransportTls> TransportTls for UnixExtensionTransport<T> {
+impl<T, B> HttpTransport<B> for UnixExtensionTransport<T> {
+    type Key = UnixKey;
+
     fn provides_tls(&self) -> bool {
-        self.transport.provides_tls()
+        // The connection is always a bare `UnixStream`.
+        false
+    }
+}
+
+/// Pool key for [`UnixExtensionTransport`]: the origin of the request, and the
+/// socket it is sent to.
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub struct UnixKey {
+    origin: Origin,
+    // A request without an address gets its own key, so it is never given a
+    // pooled connection and the transport reports the missing address.
+    address: Option<UnixAddr>,
+}
+
+impl UnixKey {
+    /// The origin of the request URI.
+    pub fn origin(&self) -> &Origin {
+        &self.origin
+    }
+
+    /// The socket named by the [`UnixAddr`] request extension, if there is one.
+    pub fn address(&self) -> Option<&UnixAddr> {
+        self.address.as_ref()
+    }
+}
+
+impl<B> Key<http::Request<B>> for UnixKey {
+    fn build_key(request: &http::Request<B>) -> Result<Self, KeyError> {
+        Ok(Self {
+            origin: request.uri().into(),
+            address: request.extensions().get::<UnixAddr>().cloned(),
+        })
     }
 }
 

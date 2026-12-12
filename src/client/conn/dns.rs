@@ -61,13 +61,10 @@ fn get_host_and_port(uri: &http::Uri) -> Result<(Box<str>, u16), io::Error> {
         io::ErrorKind::InvalidData,
         "missing host in URI",
     ))?;
-    let port = uri
-        .port_u16()
-        .or_else(|| authority::default_port(uri))
-        .ok_or(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "missing port in URI, and its scheme has no default",
-        ))?;
+    let port = authority::port(uri).ok_or(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "missing port in URI, and its scheme has no default",
+    ))?;
 
     Ok((host.into(), port))
 }

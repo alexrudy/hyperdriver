@@ -16,7 +16,7 @@ use tokio::io::AsyncWrite;
 
 use crate::authority;
 use crate::client::conn::Stream;
-use crate::client::conn::transport::TransportTls;
+use crate::client::conn::transport::HttpTransport;
 #[cfg(feature = "tls")]
 use chateau::client::conn::transport::tls::TlsTransport;
 use chateau::info::HasConnectionInfo;
@@ -39,7 +39,12 @@ impl<T> HttpTlsTransport<T> {
     }
 }
 
-impl<T> TransportTls for HttpTlsTransport<T> {
+impl<T, B> HttpTransport<B> for HttpTlsTransport<T>
+where
+    T: HttpTransport<B>,
+{
+    type Key = T::Key;
+
     fn provides_tls(&self) -> bool {
         true
     }
@@ -84,7 +89,7 @@ enum InnerBraid<T> {
 ///
 /// Without a TLS configuration, connecting to an `https` or `wss` URI fails with
 /// [`TlsConnectionError::TlsDisabled`], unless the inner transport
-/// [provides TLS](TransportTls) itself.
+/// [provides TLS](HttpTransport::provides_tls) itself.
 #[derive(Debug, Clone)]
 pub struct AutoTlsTransport<T> {
     braid: InnerBraid<T>,
@@ -196,7 +201,12 @@ impl<T> AutoTlsTransport<T> {
     }
 }
 
-impl<T: TransportTls> TransportTls for AutoTlsTransport<T> {
+impl<T, B> HttpTransport<B> for AutoTlsTransport<T>
+where
+    T: HttpTransport<B>,
+{
+    type Key = T::Key;
+
     fn provides_tls(&self) -> bool {
         match &self.braid {
             InnerBraid::Plain(inner) => inner.provides_tls(),
@@ -208,7 +218,7 @@ impl<T: TransportTls> TransportTls for AutoTlsTransport<T> {
 
 impl<B, T> tower::Service<&http::Request<B>> for AutoTlsTransport<T>
 where
-    T: Transport<http::Request<B>> + TransportTls + Sync + Send + 'static,
+    T: Transport<http::Request<B>> + HttpTransport<B> + Sync + Send + 'static,
     <T as Transport<http::Request<B>>>::IO: HasConnectionInfo + AsyncRead + AsyncWrite + Unpin,
     <<T as Transport<http::Request<B>>>::IO as HasConnectionInfo>::Addr: Clone + Send + Unpin,
 {

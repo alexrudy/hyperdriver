@@ -31,17 +31,33 @@ pub(crate) fn host(uri: &http::Uri) -> Option<&str> {
 /// Returns true if the URI scheme is presumed secure.
 #[cfg(feature = "client")]
 pub(crate) fn is_secure_scheme(uri: &http::Uri) -> bool {
-    matches!(uri.scheme_str(), Some("https" | "wss"))
+    scheme_is(uri, "https") || scheme_is(uri, "wss")
 }
 
 /// The port implied by the URI scheme, if the scheme is a known one.
 #[cfg(feature = "client")]
 pub(crate) fn default_port(uri: &http::Uri) -> Option<u16> {
-    match uri.scheme_str() {
-        Some("http" | "ws") => Some(80),
-        Some("https" | "wss") => Some(443),
-        _ => None,
+    if scheme_is(uri, "http") || scheme_is(uri, "ws") {
+        Some(80)
+    } else if is_secure_scheme(uri) {
+        Some(443)
+    } else {
+        None
     }
+}
+
+/// The port to connect to: the one in the URI, or the default for its scheme.
+#[cfg(feature = "client")]
+pub(crate) fn port(uri: &http::Uri) -> Option<u16> {
+    uri.port_u16().or_else(|| default_port(uri))
+}
+
+/// Schemes are not case sensitive, but [`http::Uri`] only normalizes the case
+/// of `http` and `https`.
+#[cfg(feature = "client")]
+fn scheme_is(uri: &http::Uri, scheme: &str) -> bool {
+    uri.scheme_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
 }
 
 /// Parses the value of a `Host` header, which is a host with an optional port.
@@ -61,7 +77,13 @@ pub(crate) fn parse_host_header(value: &HeaderValue) -> Option<Authority> {
     (valid_port && !authority.host().is_empty()).then_some(authority)
 }
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        feature = "client",
+        all(feature = "server", feature = "tls", feature = "sni")
+    )
+))]
 mod tests {
     use super::*;
 
@@ -88,6 +110,7 @@ mod tests {
         assert!(secure("https://example.com"));
         assert!(!secure("ws://example.com"));
         assert!(secure("wss://example.com"));
+        assert!(secure("WSS://example.com"));
     }
 
     #[cfg(feature = "client")]
@@ -99,6 +122,8 @@ mod tests {
         assert_eq!(port("ws://example.com"), Some(80));
         assert_eq!(port("https://example.com"), Some(443));
         assert_eq!(port("wss://example.com"), Some(443));
+        assert_eq!(port("WS://example.com"), Some(80));
+        assert_eq!(port("WSS://example.com"), Some(443));
         assert_eq!(port("ftp://example.com"), None);
         assert_eq!(port("/path"), None);
     }

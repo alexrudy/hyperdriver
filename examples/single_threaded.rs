@@ -26,8 +26,8 @@ use hyperdriver::bridge::service::TowerHyperService;
 use hyperdriver::client::conn::AutoTlsTransport;
 use hyperdriver::client::conn::dns::GaiResolver;
 use hyperdriver::client::conn::protocol::auto;
-use hyperdriver::client::conn::transport::TransportTls;
-use hyperdriver::client::{ConnectionPoolLayer, UriKey};
+use hyperdriver::client::conn::transport::HttpTransport;
+use hyperdriver::client::{ConnectionPoolLayer, Origin};
 use hyperdriver::info::HasConnectionInfo;
 use hyperdriver::server::Accept;
 use pin_project::pin_project;
@@ -296,7 +296,7 @@ async fn http2_client(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let client = tower::ServiceBuilder::new()
         .layer(
-            ConnectionPoolLayer::<_, _, _, UriKey>::new(
+            ConnectionPoolLayer::<_, _, _, Origin>::new(
                 AutoTlsTransport::new(TransportNotSend {
                     tcp: TcpTransport::<GaiResolver>::default(),
                 }),
@@ -397,7 +397,9 @@ struct TransportNotSend {
     tcp: TcpTransport<GaiResolver>,
 }
 
-impl TransportTls for TransportNotSend {
+impl<B> HttpTransport<B> for TransportNotSend {
+    type Key = Origin;
+
     fn provides_tls(&self) -> bool {
         false
     }

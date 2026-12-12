@@ -20,8 +20,7 @@ use tower_http::set_header::SetRequestHeaderLayer;
 use super::conn::dns::GaiResolver;
 use super::conn::protocol::auto;
 use crate::BoxError;
-use crate::client::UriKey;
-use crate::client::conn::transport::TransportTls;
+use crate::client::conn::transport::HttpTransport;
 #[cfg(feature = "tls")]
 use crate::client::conn::{AutoTlsTransport, tls::future::TransportBraidFuture};
 #[cfg(feature = "tls")]
@@ -164,7 +163,7 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
     /// Disable TLS
     ///
     /// Requests for `https` and `wss` URIs will fail, unless the transport
-    /// [provides TLS](TransportTls) itself.
+    /// [provides TLS](HttpTransport::provides_tls) itself.
     pub fn without_tls(mut self) -> Self {
         self.tls = TlsSetting::Explicit(None);
         self
@@ -418,7 +417,7 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
 #[cfg(not(feature = "tls"))]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut>
 where
-    T: Transport<http::Request<BIn>> + TransportTls + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<BIn>> + HttpTransport<BIn> + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<BIn>>>::IO:
         PoolableStream + tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -502,7 +501,7 @@ where
                 .layer(require_tls)
                 .map_err(super::Error::from)
                 .layer(
-                    ConnectionPoolLayer::<_, _, http::Request<BIn>, UriKey>::new(
+                    ConnectionPoolLayer::<_, _, http::Request<BIn>, <T as HttpTransport<BIn>>::Key>::new(
                         self.transport,
                         self.protocol,
                     )
@@ -516,7 +515,7 @@ where
 #[cfg(feature = "tls")]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut>
 where
-    T: Transport<http::Request<BIn>> + TransportTls + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<BIn>> + HttpTransport<BIn> + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<BIn>>>::IO: PoolableStream + HasConnectionInfo + AsyncRead + AsyncWrite + Unpin,
     <<T as Transport<http::Request<BIn>>>::IO as HasConnectionInfo>::Addr: Clone + Send + Unpin,
@@ -584,7 +583,7 @@ where
                     .check_service::<_, http::Request<BIn>, http::Response<BOut>, super::Error>()
                     .map_err(super::Error::from)
                     .layer(
-                        ConnectionPoolLayer::< _, _, http::Request<BIn>, UriKey>::new(
+                        ConnectionPoolLayer::<_, _, http::Request<BIn>, <T as HttpTransport<BIn>>::Key>::new(
                             transport,
                             self.protocol,
                         )
@@ -599,7 +598,7 @@ where
 #[cfg(not(feature = "tls"))]
 impl< T, P, RP, S> Builder<T, P, RP, S, crate::Body, crate::Body>
 where
-    T: Transport<http::Request<crate::Body>> + TransportTls + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<crate::Body>> + HttpTransport<crate::Body> + Clone + Send + Sync + 'static,
     T::Error: Into<BoxError>,
     <T as Transport<http::Request<crate::Body>>>::IO: PoolableStream + tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     <<T as Transport<http::Request<crate::Body>>>::IO as HasConnectionInfo>::Addr: Unpin + Clone + Send,
@@ -627,7 +626,12 @@ where
 #[cfg(feature = "tls")]
 impl<T, P, RP, S> Builder<T, P, RP, S, crate::Body, crate::Body>
 where
-    T: Transport<http::Request<crate::Body>> + TransportTls + Clone + Send + Sync + 'static,
+    T: Transport<http::Request<crate::Body>>
+        + HttpTransport<crate::Body>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
     T::Error: Into<BoxError>,
     AutoTlsTransport<T>: Transport<
             http::Request<crate::Body>,
