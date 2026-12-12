@@ -26,7 +26,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>
         )
         .init();
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::CryptoProvider::install_default(
+        (*chateau::crypto::crypto_provider().unwrap()).clone(),
+    );
 
     let args = clap::Command::new("httpbin")
         .args([

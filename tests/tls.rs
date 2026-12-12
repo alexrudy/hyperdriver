@@ -25,10 +25,14 @@ fn tls_config() -> rustls::ServerConfig {
         _ => panic!("unknown key type"),
     };
 
-    let mut cfg = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .unwrap();
+    let mut cfg = ServerConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap();
 
     cfg.alpn_protocols.push(b"h2".to_vec());
     cfg.alpn_protocols.push(b"http/1.1".to_vec());
@@ -109,9 +113,13 @@ async fn tls_echo_h1() {
 
     let handle = serve_gracefully(server);
 
-    let mut client_tls = rustls::ClientConfig::builder()
-        .with_root_certificates(tls_root_store())
-        .with_no_client_auth();
+    let mut client_tls = rustls::ClientConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(tls_root_store())
+    .with_no_client_auth();
     client_tls.alpn_protocols.push(b"http/1.1".to_vec());
 
     let mut client = Client::builder()
@@ -180,9 +188,13 @@ async fn tls_connection_info_h1() {
 
     let handle = serve_gracefully(server);
 
-    let mut client_tls = rustls::ClientConfig::builder()
-        .with_root_certificates(tls_root_store())
-        .with_no_client_auth();
+    let mut client_tls = rustls::ClientConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(tls_root_store())
+    .with_no_client_auth();
     client_tls.alpn_protocols.push(b"http/1.1".to_vec());
 
     let mut client = Client::builder()
@@ -235,9 +247,13 @@ async fn tls_echo_h2() {
 
     let guard = serve_gracefully(server);
 
-    let mut client_tls = rustls::ClientConfig::builder()
-        .with_root_certificates(tls_root_store())
-        .with_no_client_auth();
+    let mut client_tls = rustls::ClientConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(tls_root_store())
+    .with_no_client_auth();
     client_tls.alpn_protocols.push(b"h2".to_vec());
 
     let mut client = Client::builder()

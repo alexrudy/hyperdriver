@@ -8,7 +8,9 @@ use hyperdriver::client::Client;
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
     tracing_subscriber::fmt::init();
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::CryptoProvider::install_default(
+        (*chateau::crypto::crypto_provider().unwrap()).clone(),
+    );
 
     let mut client = Client::build_tcp_http().build();
 

@@ -18,10 +18,14 @@ fn tls_config() -> rustls::ServerConfig {
         _ => panic!("unknown key type"),
     };
 
-    ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .unwrap()
+    ServerConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap()
 }
 
 fn tls_root_store() -> rustls::RootCertStore {
@@ -67,10 +71,14 @@ async fn braided_tls() {
         .unwrap()
         .tls(
             "example.com",
-            rustls::ClientConfig::builder()
-                .with_root_certificates(tls_root_store())
-                .with_no_client_auth()
-                .into(),
+            rustls::ClientConfig::builder_with_provider(
+                chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+            )
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(tls_root_store())
+            .with_no_client_auth()
+            .into(),
         );
 
     let mut buf = [0u8; 1024];

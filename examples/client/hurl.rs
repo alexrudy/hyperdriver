@@ -29,7 +29,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>
         )
         .init();
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::CryptoProvider::install_default(
+        (*chateau::crypto::crypto_provider().unwrap()).clone(),
+    );
 
     let args = clap::Command::new("hurl")
         .version(env!("CARGO_PKG_VERSION"))
@@ -64,7 +66,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>
     if let Some(tls_root) = args.get_one::<String>("tls") {
         println!("Using TLS root: {tls_root}");
 
-        let config = rustls::ClientConfig::builder();
+        let config = rustls::ClientConfig::builder_with_provider(
+            chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap();
         let mut roots = rustls::RootCertStore::empty();
         let (_, cert) = pem_rfc7468::decode_vec(&std::fs::read(tls_root).unwrap()).unwrap();
         roots
