@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0](https://github.com/alexrudy/hyperdriver/compare/v0.12.9...v0.13.0) - 2026-12-12
+
+### Breaking changes
+
+- Requests to `https` and `wss` URIs no longer fall back to a plaintext transport. Without a TLS configuration (the `tls` feature is off, or the client was built with `without_tls()`), these requests now fail with an error, including requests made by following a redirect. A transport that encrypts connections itself is exempt.
+- Transports passed to the client `Builder` must now implement the new `TransportTls` trait, which reports whether the transport provides TLS. Use the new `DeclareTls` wrapper for transports from other crates.
+
+### Features
+
+- Add `TransportTls` and `DeclareTls` in `client::conn::transport`.
+
+### Bugfix
+
+- Handle authority (host and port) parsing in one shared module, so the client DNS and TLS code and the server SNI code agree.
+- Wait for the full HTTP/2 prefix when it arrives split across reads, instead of picking a protocol version too early.
+- `ConnectionWithInfo` keeps its connection info after the first connection, so it can be reused.
+
+### Dependencies
+
+- Bump `http` from 1.5.0 to 1.6.0.
+
 ## [0.12.9](https://github.com/alexrudy/hyperdriver/compare/v0.12.8...v0.12.9) - 2026-12-06
 
 ### <!-- 0 -->⛰️ Features

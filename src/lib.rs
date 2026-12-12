@@ -225,10 +225,14 @@ pub(crate) mod fixtures {
             _ => panic!("unknown key type"),
         };
 
-        let mut cfg = ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert], key)
-            .unwrap();
+        let mut cfg = ServerConfig::builder_with_provider(
+            chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
 
         cfg.alpn_protocols.push(b"h2".to_vec());
         cfg.alpn_protocols.push(b"http/1.1".to_vec());
@@ -252,9 +256,13 @@ pub(crate) mod fixtures {
     pub(crate) fn tls_client_config() -> rustls::ClientConfig {
         tls_install_default();
 
-        let mut config = rustls::ClientConfig::builder()
-            .with_root_certificates(tls_root_store())
-            .with_no_client_auth();
+        let mut config = rustls::ClientConfig::builder_with_provider(
+            chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(tls_root_store())
+        .with_no_client_auth();
         config.alpn_protocols.push(b"h2".to_vec());
         config.alpn_protocols.push(b"http/1.1".to_vec());
         config

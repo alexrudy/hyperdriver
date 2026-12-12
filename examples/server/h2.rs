@@ -29,10 +29,14 @@ fn tls_config(domain: &str) -> rustls::ServerConfig {
         _ => panic!("unknown key type"),
     };
 
-    rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)
-        .unwrap()
+    rustls::ServerConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap()
 }
 
 #[tokio::main]
@@ -43,7 +47,9 @@ async fn main() {
         .with_env_filter(EnvFilter::from_default_env())
         .init();
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::CryptoProvider::install_default(
+        (*chateau::crypto::crypto_provider().unwrap()).clone(),
+    );
 
     let addr = SocketAddr::V4(SocketAddrV4::new([127, 0, 0, 1].into(), 0));
     let incoming = tokio::net::TcpListener::bind(addr).await.unwrap();

@@ -29,7 +29,10 @@ const NAME: &str = "profile";
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
     init_tracing()?;
-    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    let _ = rustls::crypto::CryptoProvider::install_default(
+        (*chateau::crypto::crypto_provider().unwrap()).clone(),
+    );
 
     let args = clap::Command::new("profile-hyperdriver")
         .args([
