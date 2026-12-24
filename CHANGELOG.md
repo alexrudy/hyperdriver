@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0](https://github.com/alexrudy/hyperdriver/compare/v0.13.0...v0.14.0) - 2026-12-24
+
+### <!-- 0 -->⛰️ Features
+
+- [**breaking**] Finish deprecation of incoming adapter services
+- [**breaking**] Body is !Sync, consistent with other crates like this.
+
 ## [0.13.0](https://github.com/alexrudy/hyperdriver/compare/v0.12.9...v0.13.0) - 2026-12-12
 
 ### Breaking changes
