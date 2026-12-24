@@ -1,6 +1,6 @@
-//! A wrapper [Body](http_body::Body) type with limited support
-//! for in-memory bodies and [hyper::body::Incoming]. Optionally
-//! includes support for [axum][] bodies.
+//! A wrapper [Body](http_body::Body) type for in-memory bodies,
+//! [hyper::body::Incoming], and any other body which can be sent between
+//! threads. Optionally includes conversions for [axum][] bodies.
 //!
 //! # Examples
 //!
@@ -24,6 +24,7 @@ For reading incoming requests, defer to [hyper::body::Incoming].
 "#
 )]
 
+use std::any::Any;
 use std::fmt;
 use std::pin::Pin;
 
@@ -32,9 +33,6 @@ use http_body_util::BodyExt;
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{Empty, Full};
 
-#[cfg(feature = "incoming")]
-#[deprecated(since = "0.7.0", note = "Use IncomingRequestService instead")]
-pub use crate::service::{AdaptIncomingLayer, AdaptIncomingService};
 #[cfg(feature = "incoming")]
 pub use crate::service::{IncomingRequestLayer, IncomingRequestService};
 type BoxError = Box<dyn std::error::Error + Sync + std::marker::Send + 'static>;
@@ -45,7 +43,11 @@ type BoxError = Box<dyn std::error::Error + Sync + std::marker::Send + 'static>;
 /// Bodies can be created from [`Bytes`], [`String`],
 /// or [`&'static str`](str) using [`From`] implementations.
 ///
-/// An empty body can be created with [Body::empty](Body::empty).
+/// An empty body can be created with [Body::empty](Body::empty), and any other
+/// [`http_body::Body`] can be wrapped with [Body::new](Body::new).
+///
+/// `Body` is always [`Send`] and [`Unpin`], and never [`Sync`], whichever
+/// features are enabled. This lets it wrap bodies which are not [`Sync`].
 #[derive(Debug)]
 #[pin_project::pin_project]
 pub struct Body {
@@ -71,6 +73,48 @@ impl Body {
         }
     }
 
+    /// Wrap any other body.
+    ///
+    /// A [`Body`], [`Full<Bytes>`], [`Empty<Bytes>`] or [`hyper::body::Incoming`]
+    /// is stored as it is, so a body which could be cloned with
+    /// [`try_clone`](Body::try_clone) still can be. Any other body is boxed.
+    ///
+    /// # Example
+    /// ```rust
+    /// # use hyperdriver::Body;
+    /// # use bytes::Bytes;
+    /// # use http_body_util::Full;
+    /// # use http_body_util::BodyExt;
+    /// let body = Body::new(Full::new(Bytes::from("hello")).map_frame(|frame| frame));
+    /// ```
+    pub fn new<B>(body: B) -> Self
+    where
+        B: http_body::Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<BoxError>,
+    {
+        let body = match try_downcast::<Body, B>(body) {
+            Ok(body) => return body,
+            Err(body) => body,
+        };
+        let body = match try_downcast::<Full<Bytes>, B>(body) {
+            Ok(body) => return body.into(),
+            Err(body) => body,
+        };
+        let body = match try_downcast::<Empty<Bytes>, B>(body) {
+            Ok(body) => return body.into(),
+            Err(body) => body,
+        };
+        #[cfg(feature = "incoming")]
+        let body = match try_downcast::<hyper::body::Incoming, B>(body) {
+            Ok(body) => return body.into(),
+            Err(body) => body,
+        };
+
+        Self {
+            inner: InnerBody::Boxed(UnsyncBoxBody::new(body.map_err(Into::into))),
+        }
+    }
+
     /// Try to clone this body.
     pub fn try_clone(&self) -> Option<Self> {
         match &self.inner {
@@ -84,8 +128,7 @@ impl Body {
             #[cfg(feature = "incoming")]
             InnerBody::Incoming(_) => None,
 
-            #[cfg(feature = "axum")]
-            InnerBody::AxumBody(_) => None,
+            InnerBody::Boxed(_) => None,
         }
     }
 
@@ -110,9 +153,17 @@ impl Body {
             #[cfg(feature = "incoming")]
             InnerBody::Incoming(incoming) => UnsyncBoxBody::new(incoming.map_err(Into::into)),
 
-            #[cfg(feature = "axum")]
-            InnerBody::AxumBody(body) => UnsyncBoxBody::new(body.map_err(Into::into)),
+            InnerBody::Boxed(body) => body,
         }
+    }
+}
+
+/// Recover the concrete type of `value` if it is a `T`, otherwise return it unchanged.
+fn try_downcast<T: 'static, K: 'static>(value: K) -> Result<T, K> {
+    let mut value = Some(value);
+    match <dyn Any>::downcast_mut::<Option<T>>(&mut value) {
+        Some(value) => Ok(value.take().expect("value was just wrapped in Some")),
+        None => Err(value.expect("value was just wrapped in Some")),
     }
 }
 
@@ -182,9 +233,7 @@ impl From<hyper::body::Incoming> for Body {
 #[cfg(feature = "axum")]
 impl From<axum::body::Body> for Body {
     fn from(body: axum::body::Body) -> Self {
-        Self {
-            inner: InnerBody::AxumBody(body),
-        }
+        Body::new(body)
     }
 }
 
@@ -203,8 +252,9 @@ enum InnerBody {
     #[cfg(feature = "incoming")]
     Incoming(#[pin] hyper::body::Incoming),
 
-    #[cfg(feature = "axum")]
-    AxumBody(#[pin] axum::body::Body),
+    /// Every other body type. New body types belong here rather than in their
+    /// own variant, so that the auto traits of [`Body`] don't depend on them.
+    Boxed(#[pin] UnsyncBoxBody<Bytes, BoxError>),
 }
 
 impl From<String> for InnerBody {
@@ -241,8 +291,7 @@ impl http_body::Body for Body {
             #[cfg(feature = "incoming")]
             InnerBodyProj::Incoming(body) => poll_frame!(body, cx),
 
-            #[cfg(feature = "axum")]
-            InnerBodyProj::AxumBody(body) => poll_frame!(body, cx),
+            InnerBodyProj::Boxed(body) => poll_frame!(body, cx),
         }
     }
 
@@ -253,8 +302,7 @@ impl http_body::Body for Body {
 
             #[cfg(feature = "incoming")]
             InnerBody::Incoming(ref body) => body.is_end_stream(),
-            #[cfg(feature = "axum")]
-            InnerBody::AxumBody(ref body) => body.is_end_stream(),
+            InnerBody::Boxed(ref body) => body.is_end_stream(),
         }
     }
 
@@ -265,8 +313,7 @@ impl http_body::Body for Body {
 
             #[cfg(feature = "incoming")]
             InnerBody::Incoming(ref body) => body.size_hint(),
-            #[cfg(feature = "axum")]
-            InnerBody::AxumBody(ref body) => body.size_hint(),
+            InnerBody::Boxed(ref body) => body.size_hint(),
         }
     }
 }
@@ -279,8 +326,7 @@ impl fmt::Debug for InnerBody {
 
             #[cfg(feature = "incoming")]
             InnerBody::Incoming(_) => f.debug_struct("Incoming").finish(),
-            #[cfg(feature = "axum")]
-            InnerBody::AxumBody(_) => f.debug_struct("AxumBody").finish(),
+            InnerBody::Boxed(_) => f.debug_struct("Boxed").finish(),
         }
     }
 }
@@ -291,9 +337,11 @@ mod tests {
     use super::*;
 
     use http_body::Body as HttpBody;
-    use static_assertions::assert_impl_all;
+    use static_assertions::{assert_impl_all, assert_not_impl_any};
 
-    assert_impl_all!(Body: HttpBody, Send);
+    assert_impl_all!(Body: HttpBody, Send, Unpin);
+    // A feature must not change this, see `InnerBody::Boxed`.
+    assert_not_impl_any!(Body: Sync);
 
     #[test]
     fn check_body_from_string() {
@@ -317,6 +365,39 @@ mod tests {
         assert_eq!(body.size_hint().lower(), 13);
         assert_eq!(body.size_hint().upper(), Some(13));
         assert!(!body.is_end_stream());
+    }
+
+    #[test]
+    fn check_body_new_keeps_size_hint() {
+        let body =
+            Body::new(Full::new(Bytes::from("Hello, World!")).map_err(|never| match never {}));
+        assert_eq!(body.size_hint().exact(), Some(13));
+        assert!(!body.is_end_stream());
+        assert!(body.try_clone().is_none());
+    }
+
+    #[tokio::test]
+    async fn check_body_new_yields_data() {
+        let body =
+            Body::new(Full::new(Bytes::from("Hello, World!")).map_err(|never| match never {}));
+        let data = body.collect().await.unwrap().to_bytes();
+        assert_eq!(data, "Hello, World!");
+    }
+
+    #[test]
+    fn check_body_new_stays_replayable() {
+        for body in [
+            Body::new(Body::from("hello")),
+            Body::new(Full::new(Bytes::from("hello"))),
+        ] {
+            let clone = body.try_clone().expect("body can be replayed");
+            assert_eq!(clone.size_hint().exact(), Some(5));
+        }
+
+        for body in [Body::new(Body::empty()), Body::new(Empty::<Bytes>::new())] {
+            let clone = body.try_clone().expect("body can be replayed");
+            assert!(clone.is_end_stream());
+        }
     }
 
     #[test]

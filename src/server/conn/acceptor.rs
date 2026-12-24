@@ -28,7 +28,7 @@ use chateau::info::HasConnectionInfo;
 use chateau::stream::duplex::DuplexIncoming;
 
 /// Accept incoming connections for streams which might
-/// be wrapped in TLS. Use [`Acceptor::with_tls`] to enable TLS.
+/// be wrapped in TLS. With the `tls` feature, use `Acceptor::with_tls` to enable TLS.
 #[cfg(feature = "stream")]
 #[derive(Debug)]
 #[pin_project]
@@ -38,7 +38,7 @@ pub struct Acceptor<A = AcceptorCore> {
 }
 
 /// Accept incoming connections for streams which might
-/// be wrapped in TLS. Use [`Acceptor::tls`] to enable TLS.
+/// be wrapped in TLS. With the `tls` feature, use `Acceptor::with_tls` to enable TLS.
 #[cfg(not(feature = "stream"))]
 #[derive(Debug)]
 #[pin_project]

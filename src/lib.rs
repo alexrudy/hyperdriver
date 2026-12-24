@@ -77,7 +77,7 @@
 //! will apply the `Host` header to the request based on the version of the request if the connection is not
 //! available yet. Usually this is not desired, since an HTTP/1.1 request might be internally upgraded to
 //! HTTP/2, and the `Host` header should be removed. In this case, the [`SetHostHeader`]
-//! middleware should be applied after the [`ConnectionPoolService`](crate::client::ConnectionPoolService).
+//! middleware should be applied after the [`ConnectionPoolService`].
 //!
 //! # Bodies
 //!
@@ -85,14 +85,14 @@
 //! This is implemented for many types, and so can be tricky to unify. Many ecosystem crates ([axum][], [reqwest][],
 //! [tonic][], etc.) implement their own body type, which sometimes can be used to encapsulate other bodies.
 //!
-//! Hyperdriver provides a [`Body`] type which is a wrapper around a [`http_body::Body`] type, but it is intentionally
-//! minimal. If you need a unifying body type, you can reach for [`http_body_util::combinators::UnsyncBoxBody`] or
-//! [`http_body_util::combinators::BoxBody`], which provide dynamic dispact bodies over any implementor of the [`http_body::Body`]
-//! type. The [`Body`] is most useful for simple cases where you want to unify a request and response
-//! body. `hyper` provides the [`hyper::body::Incoming`] type, which is what all incoming bodies are provided
-//! as by both `hyper` and this crate. [`Body`] is a wrapper around this type and known, in memory
-//! bodies, which can be convenient for simple services, but notably do not support streaming or chunked-encoded
-//! bodies.
+//! Hyperdriver provides a [`Body`] type to unify request and response bodies. It holds in memory
+//! bodies and the [`hyper::body::Incoming`] type (which is what all incoming bodies are provided
+//! as by both `hyper` and this crate) directly, and boxes any other [`http_body::Body`] with
+//! [`Body::new`], including streaming bodies. [`Body`] is always [`Send`], but never [`Sync`].
+//!
+//! If you need a different data or error type, you can reach for
+//! [`http_body_util::combinators::UnsyncBoxBody`] or [`http_body_util::combinators::BoxBody`],
+//! which provide dynamic dispatch bodies over any implementor of the [`http_body::Body`] trait.
 //!
 //! [hyper]: https://docs.rs/hyper
 //! [hyper-util]: https://docs.rs/hyper-util
@@ -106,7 +106,40 @@
 //! [tokio::io]: https://docs.rs/tokio/1/tokio/io/index.html
 //!
 //! [`ClientExecutorService`]: chateau::client::conn::service::ClientExecutorService
-//! [`SetHostHeader`]: crate::service::SetHostHeader
+
+// Links to items which only exist with a feature. Without it, they go to docs.rs.
+#![cfg_attr(
+    feature = "client",
+    doc = r#"
+[`Client`]: crate::Client
+[`crate::client::ConnectionPoolService`]: crate::client::ConnectionPoolService
+[`ConnectionPoolService`]: crate::client::ConnectionPoolService
+[`SetHostHeader`]: crate::service::SetHostHeader
+"#
+)]
+#![cfg_attr(
+    not(feature = "client"),
+    doc = r#"
+[`Client`]: https://docs.rs/hyperdriver/latest/hyperdriver/struct.Client.html
+[`crate::client::ConnectionPoolService`]: https://docs.rs/hyperdriver/latest/hyperdriver/client/struct.ConnectionPoolService.html
+[`ConnectionPoolService`]: https://docs.rs/hyperdriver/latest/hyperdriver/client/struct.ConnectionPoolService.html
+[`SetHostHeader`]: https://docs.rs/hyperdriver/latest/hyperdriver/service/struct.SetHostHeader.html
+"#
+)]
+#![cfg_attr(
+    feature = "server",
+    doc = r#"
+[`Server`]: crate::Server
+[`crate::server`]: crate::server
+"#
+)]
+#![cfg_attr(
+    not(feature = "server"),
+    doc = r#"
+[`Server`]: https://docs.rs/hyperdriver/latest/hyperdriver/struct.Server.html
+[`crate::server`]: https://docs.rs/hyperdriver/latest/hyperdriver/server/index.html
+"#
+)]
 
 use std::{fmt, future::Future, pin::Pin};
 
