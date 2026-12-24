@@ -49,7 +49,7 @@ pub struct IncomingRequestService<S, BIn, BOut> {
 
 impl<S: Debug, BIn, BOut> Debug for IncomingRequestService<S, BIn, BOut> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("AdaptIncomingService")
+        f.debug_tuple("IncomingRequestService")
             .field(&self.inner)
             .finish()
     }
