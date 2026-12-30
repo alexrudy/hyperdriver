@@ -262,9 +262,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chateau"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faff72983fcda087e111a997fa5aff6385b747082aa360059a42f389c0fd2de5"
+checksum = "c624e669f0a89a77cb01f20f84e870d47dc2a4eefd260314b736db9617391f4a"
 dependencies = [
  "futures",
  "parking_lot",
