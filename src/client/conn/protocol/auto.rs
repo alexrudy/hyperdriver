@@ -258,7 +258,13 @@ where
         let (sender, conn) = self.http1.handshake(TokioIo::new(stream)).await?;
         tokio::spawn(async {
             if let Err(err) = conn.with_upgrades().await {
-                tracing::error!(err = format!("{err:#}"), "h1 connection driver error");
+                // This includes a peer closing a pooled connection which never carried a
+                // request. If a request was in flight, its caller gets the error too.
+                if err.is_user() {
+                    tracing::error!(err = format!("{err:#}"), "h1 connection driver error");
+                } else {
+                    tracing::debug!(err = format!("{err:#}"), "h1 connection driver error");
+                }
             }
         });
         trace!("handshake complete");
@@ -434,6 +440,8 @@ mod future {
 mod tests {
     use std::fmt::Debug;
     use std::future::Future;
+    use std::io;
+    use std::sync::{Arc, Mutex};
 
     use chateau::client::conn::connection::ConnectionExt as _;
     use chateau::stream::duplex::DuplexStream;
@@ -567,5 +575,60 @@ mod tests {
         let (_rtx, rrx) = tokio::join!(request_future, server_future);
 
         assert!(rrx.is_ok());
+    }
+
+    #[derive(Clone, Default)]
+    struct Logs(Arc<Mutex<Vec<u8>>>);
+
+    impl Logs {
+        fn contents(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    impl io::Write for Logs {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The pool can open connections which it never uses. The server closing one is routine.
+    #[tokio::test]
+    async fn closing_an_unused_h1_connection_is_not_logged_as_an_error() {
+        // The connection driver is a spawned task, outside of any span of this test, so capture
+        // everything on this thread, which is where the test runtime runs the driver.
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::DEBUG)
+                .with_ansi(false)
+                .with_writer(move || writer.clone())
+                .finish(),
+        );
+
+        let (stream, server) = transport().await.unwrap();
+        let builder = AlpnHttpConnectionBuilder::<crate::Body>::default();
+        let _conn = builder
+            .handshake(MockTls::new(stream, tls_info(false)), HttpProtocol::Http1)
+            .await
+            .unwrap();
+        drop(server);
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !logs.contents().contains("h1 connection driver error") {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the driver reports the closed connection");
+
+        let logs = logs.contents();
+        assert!(logs.contains("DEBUG"), "{logs}");
+        assert!(!logs.contains("ERROR"), "{logs}");
     }
 }
