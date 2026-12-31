@@ -262,11 +262,13 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chateau"
-version = "0.5.3"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c624e669f0a89a77cb01f20f84e870d47dc2a4eefd260314b736db9617391f4a"
+checksum = "9a2f98e0cfc719d99026776abf3afb652cd4ede5f8e8490125f2e653e5f613d0"
 dependencies = [
  "futures",
+ "if-addrs",
+ "libc",
  "parking_lot",
  "pin-project",
  "rustls",
@@ -844,6 +846,16 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "if-addrs"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66e27d2dfde140aa27f47efd755d684f7149e8144084b1ccca0c09870b1fca05"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

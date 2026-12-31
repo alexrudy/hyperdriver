@@ -8,4 +8,6 @@ mod core;
 #[cfg(feature = "stream")]
 pub use core::Braid;
 
+#[cfg(feature = "bind-addr")]
+pub use chateau::stream::bind;
 pub use chateau::stream::{duplex, tcp, unix};
