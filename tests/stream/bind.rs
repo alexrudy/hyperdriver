@@ -3,13 +3,12 @@
 use chateau::server::conn::AcceptExt as _;
 use chateau::stream::tcp::TcpStream;
 use chateau::stream::unix::UnixStream;
-use hyperdriver::client::conn::Stream as ClientStream;
 use hyperdriver::server::conn::Acceptor;
 use hyperdriver::stream::bind::{BindAddr, BindStreamAddr};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 /// Accept one connection, and check that data gets through it.
-async fn exchange(acceptor: Acceptor, mut client: ClientStream) {
+async fn exchange(acceptor: Acceptor, mut client: impl AsyncWrite + Unpin) {
     let mut server = acceptor.accept().await.unwrap();
 
     client.write_all(b"hello").await.unwrap();
@@ -27,7 +26,7 @@ async fn bind_tcp() {
     };
 
     let client = TcpStream::connect(local).await.unwrap();
-    exchange(listener.into(), client.into()).await;
+    exchange(listener.into(), client).await;
 }
 
 #[tokio::test]
@@ -40,6 +39,6 @@ async fn bind_unix() {
     assert!(path.exists(), "converting the listener keeps the socket");
 
     let client = UnixStream::connect(&path).await.unwrap();
-    exchange(acceptor, client.into()).await;
+    exchange(acceptor, client).await;
     assert!(!path.exists(), "dropping the acceptor removes the socket");
 }
