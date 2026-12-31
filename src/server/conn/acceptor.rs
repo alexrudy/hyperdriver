@@ -24,6 +24,8 @@ use crate::server::conn::tls::TlsAcceptor as RawTlsAcceptor;
 #[cfg(feature = "stream")]
 use crate::stream::Braid;
 use chateau::info::HasConnectionInfo;
+#[cfg(feature = "bind-addr")]
+use chateau::stream::bind::{BindListener, BindStream};
 #[cfg(feature = "stream")]
 use chateau::stream::duplex::DuplexIncoming;
 
@@ -77,6 +79,13 @@ enum AcceptorCoreInner {
 
     /// A Unix listener.
     Unix(#[pin] UnixListener),
+
+    /// A listener for a bind address.
+    ///
+    /// This is kept whole, not split into the variants above, because a unix
+    /// listener removes its socket file when it is dropped.
+    #[cfg(feature = "bind-addr")]
+    Bind(#[pin] BindListener),
 }
 
 /// A stream of incoming connections.
@@ -153,6 +162,18 @@ impl From<UnixListener> for AcceptorCore {
     }
 }
 
+/// The acceptor owns the listener, so a unix socket file created by
+/// [`BindAddr::bind`][chateau::stream::bind::BindAddr::bind] is removed when the
+/// acceptor is dropped.
+#[cfg(feature = "bind-addr")]
+impl From<BindListener> for AcceptorCore {
+    fn from(value: BindListener) -> Self {
+        AcceptorCore {
+            inner: AcceptorCoreInner::Bind(value),
+        }
+    }
+}
+
 #[cfg(feature = "stream")]
 impl<T> From<T> for Acceptor
 where
@@ -184,6 +205,19 @@ impl Accept for AcceptorCore {
             AcceptorCoreProj::Unix(acceptor) => acceptor
                 .poll_accept(cx)
                 .map(|stream| stream.map(Braid::from)),
+            #[cfg(feature = "bind-addr")]
+            AcceptorCoreProj::Bind(acceptor) => {
+                acceptor.poll_accept(cx).map(|stream| match stream? {
+                    BindStream::Tcp(stream) => Ok(stream.into()),
+                    BindStream::Unix(stream) => Ok(stream.into()),
+                    // `BindStream` is non-exhaustive, so chateau can add transports
+                    // which `Braid` doesn't support.
+                    _ => Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "unsupported transport for bound listener",
+                    )),
+                })
+            }
         }
     }
 }

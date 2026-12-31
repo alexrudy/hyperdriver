@@ -40,7 +40,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = { version = "^0.1" }
 
 [dependencies.chateau]
-version = "~0.5"
+version = "~0.5.7"
 features = ["client", "server", "duplex"]
 
 [dependencies.rustls]
@@ -79,6 +79,7 @@ webpki-roots.version = "1.0"
 
 [features]
 axum = ["dep:axum"]
+bind-addr = ["server", "stream", "chateau/bind-addr"]
 client = [
     "incoming",
     "dep:tower-http",
@@ -125,6 +126,11 @@ name = "single-threaded"
 path = "examples/single_threaded.rs"
 required-features = ["server", "client", "tls", "tls-ring"]
 
+
+[[test]]
+name = "stream-bind"
+path = "tests/stream/bind.rs"
+required-features = ["bind-addr"]
 
 [[test]]
 name = "stream-duplex"

@@ -27,7 +27,8 @@ pub trait ServerAcceptorExt<P, S, B, E> {
     ///
     /// This is a convenience method that constructs an `Acceptor` from the
     /// provided stream of connections. It works with `tokio::net::TcpListener`,
-    /// `tokio::net::UnixListener`.
+    /// `tokio::net::UnixListener`, and with the `bind-addr` feature,
+    /// `chateau::stream::bind::BindListener`.
     fn with_incoming<I>(self, incoming: I) -> Server<Acceptor, P, S, B, E>
     where
         I: Into<Acceptor> + Into<crate::server::conn::AcceptorCore>;
