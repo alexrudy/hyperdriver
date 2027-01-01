@@ -6,6 +6,8 @@ mod host;
 mod http;
 #[cfg(feature = "incoming")]
 mod incoming;
+#[cfg(feature = "metrics")]
+mod metrics;
 mod option;
 mod timeout;
 
@@ -21,6 +23,8 @@ pub use self::http::{HttpConnectionInfo, HttpService};
 pub use self::incoming::{
     IncomingRequestLayer, IncomingRequestService, IncomingResponseLayer, IncomingResponseService,
 };
+#[cfg(feature = "metrics")]
+pub use self::metrics::{MetricsLayer, MetricsService};
 pub use self::option::{OptionLayer, OptionLayerExt, OptionService};
 pub use self::timeout::{Timeout, TimeoutLayer};
 pub use chateau::services::SharedService;

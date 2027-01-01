@@ -20,6 +20,7 @@ then `hyperdriver` is for you.
 - Streams which can dispatch between TCP, Unix domain, and in-process duplex sockets.
 - A unifying Body type to make building small Clients and Servers easier.
 - Bridge between Tokio and Hyper, similar to `hyper-utils`.
+- Optional metrics for requests, connections and connection pools, using the [`metrics`](https://docs.rs/metrics) crate.
 
 [crate-image]: https://img.shields.io/crates/v/hyperdriver
 [crate-link]: https://crates.io/crates/hyperdriver

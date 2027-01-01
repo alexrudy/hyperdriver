@@ -180,6 +180,8 @@ pub struct AlpnHttpConnectionBuilder<B> {
     http1: hyper::client::conn::http1::Builder,
     http2: hyper::client::conn::http2::Builder<TokioExecutor>,
     initial_protocol: HttpProtocol,
+    #[cfg(feature = "metrics")]
+    metrics_name: Option<std::sync::Arc<str>>,
     _body: PhantomData<fn(B) -> ()>,
 }
 
@@ -189,6 +191,8 @@ impl<B> Clone for AlpnHttpConnectionBuilder<B> {
             http1: self.http1.clone(),
             http2: self.http2.clone(),
             initial_protocol: self.initial_protocol,
+            #[cfg(feature = "metrics")]
+            metrics_name: self.metrics_name.clone(),
             _body: PhantomData,
         }
     }
@@ -219,6 +223,27 @@ impl<B> AlpnHttpConnectionBuilder<B> {
     }
 }
 
+#[cfg(feature = "metrics")]
+impl<B> AlpnHttpConnectionBuilder<B> {
+    /// Count the connections which are open, with `name` as the `client` label.
+    ///
+    /// See [`CLIENT_OPEN_CONNECTIONS`](crate::metrics::CLIENT_OPEN_CONNECTIONS).
+    pub fn with_metrics(mut self, name: impl Into<std::sync::Arc<str>>) -> Self {
+        self.metrics_name = Some(name.into());
+        self
+    }
+
+    /// Count a connection as open until the guard is dropped.
+    fn count_open(&self, protocol: HttpProtocol) -> Option<crate::metrics::GaugeGuard> {
+        let name = self.metrics_name.clone()?;
+        Some(crate::metrics::GaugeGuard::new(::metrics::gauge!(
+            crate::metrics::CLIENT_OPEN_CONNECTIONS,
+            "client" => name,
+            "version" => crate::metrics::version_label(protocol.version())
+        )))
+    }
+}
+
 impl<B> AlpnHttpConnectionBuilder<B>
 where
     B: Body + Unpin + Send + 'static,
@@ -232,7 +257,11 @@ where
         trace!("handshake h2");
         // let span = tracing::info_span!(parent: tracing::Span::none(), "connection", version = ?http::Version::HTTP_2, peer = %stream.info().remote_addr());
         let (sender, conn) = self.http2.handshake(TokioIo::new(stream)).await?;
-        tokio::spawn(async {
+        #[cfg(feature = "metrics")]
+        let open = self.count_open(HttpProtocol::Http2);
+        tokio::spawn(async move {
+            #[cfg(feature = "metrics")]
+            let _open = open;
             let conn = pin!(conn);
             if let Err(err) = conn.await {
                 if err.is_user() {
@@ -256,7 +285,11 @@ where
         // let span = tracing::info_span!("connection", version = ?http::Version::HTTP_11, peer = %stream.info().remote_addr());
 
         let (sender, conn) = self.http1.handshake(TokioIo::new(stream)).await?;
-        tokio::spawn(async {
+        #[cfg(feature = "metrics")]
+        let open = self.count_open(HttpProtocol::Http1);
+        tokio::spawn(async move {
+            #[cfg(feature = "metrics")]
+            let _open = open;
             if let Err(err) = conn.with_upgrades().await {
                 // This includes a peer closing a pooled connection which never carried a
                 // request. If a request was in flight, its caller gets the error too.
@@ -325,6 +358,8 @@ impl<B> Default for AlpnHttpConnectionBuilder<B> {
             http1: hyper::client::conn::http1::Builder::new(),
             http2,
             initial_protocol: HttpProtocol::Http1,
+            #[cfg(feature = "metrics")]
+            metrics_name: None,
             _body: PhantomData,
         }
     }

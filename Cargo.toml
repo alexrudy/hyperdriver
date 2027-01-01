@@ -33,6 +33,7 @@ http = { version = "1" }
 http-body = { version = "1" }
 http-body-util = { version = "0.1" }
 hyper = { version = "1.7", features = ["full"] }
+metrics = { version = "0.25", optional = true }
 ouroboros = { version = "0.18", optional = true }
 pin-project = { version = "1" }
 thiserror = { version = "2" }
@@ -63,6 +64,7 @@ optional = true
 [dev-dependencies]
 clap = { version = "4.5.54" }
 color-eyre = "0.6"
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
 opentelemetry = "0.33"
 opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic"] }
 opentelemetry-semantic-conventions = { version = "0.33", features = [
@@ -88,6 +90,7 @@ client = [
 default = ["client", "server", "stream"]
 docs = []
 incoming = []
+metrics = ["dep:metrics", "chateau/metrics"]
 mocks = []
 server = ["incoming", "dep:ouroboros"]
 sni = []
@@ -153,6 +156,11 @@ path = "tests/stream/unix.rs"
 required-features = ["server", "client", "stream"]
 
 [[test]]
+name = "metrics"
+path = "tests/metrics.rs"
+required-features = ["metrics", "server", "client", "stream"]
+
+[[test]]
 name = "server"
 path = "tests/server.rs"
 required-features = ["server", "client", "stream"]
@@ -212,3 +220,8 @@ normal = ["rustls", "tokio-rustls"]
 
 [package.metadata.docs.rs]
 all-features = true
+
+# Until chateau is released with its `metrics` feature. Then remove this, and raise the
+# version which is required above.
+[patch.crates-io]
+chateau = { git = "https://github.com/alexrudy/chateau", branch = "feat/server-metrics" }

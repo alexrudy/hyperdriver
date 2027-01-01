@@ -96,21 +96,21 @@ test: test-build test-run
 
 [private]
 test-build:
-    cargo +{{rust}} nextest run --features axum,bind-addr,sni,tls,tls-ring,mocks --no-run
+    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --no-run
 
 [private]
 test-run:
-    cargo +{{rust}} nextest run --features axum,bind-addr,sni,tls,tls-ring,mocks
-    cargo +{{rust}} test --features axum,bind-addr,sni,tls,tls-ring,mocks --doc
+    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
+    cargo +{{rust}} test --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --doc
 
 # Run coverage tests
 coverage:
-    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,sni,tls,tls-ring,mocks
+    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
 
 alias timing := timings
 # Compile with timing checks
 timings:
-    cargo +{{rust}} build --features axum,bind-addr,sni,tls,tls-ring,mocks --timings
+    cargo +{{rust}} build --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --timings
 
 # Run deny checks
 deny:

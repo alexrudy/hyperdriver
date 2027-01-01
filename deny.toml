@@ -19,6 +19,10 @@ allow = [
     "OpenSSL",
 ]
 confidence-threshold = 0.8
+exceptions = [
+    # Only used by the tests, through metrics-util.
+    { crate = "foldhash", allow = ["Zlib"] },
+]
 unused-allowed-license = "allow"
 
 [[licenses.clarify]]
