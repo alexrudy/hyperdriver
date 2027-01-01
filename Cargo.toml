@@ -41,7 +41,7 @@ tokio = { version = "1", features = ["full"] }
 tracing = { version = "^0.1" }
 
 [dependencies.chateau]
-version = "~0.5.7"
+version = "~0.5.8"
 features = ["client", "server", "duplex"]
 
 [dependencies.rustls]
@@ -220,8 +220,3 @@ normal = ["rustls", "tokio-rustls"]
 
 [package.metadata.docs.rs]
 all-features = true
-
-# Until chateau is released with its `metrics` feature. Then remove this, and raise the
-# version which is required above.
-[patch.crates-io]
-chateau = { git = "https://github.com/alexrudy/chateau", branch = "feat/server-metrics" }

@@ -273,8 +273,9 @@ dependencies = [
 
 [[package]]
 name = "chateau"
-version = "0.5.7"
-source = "git+https://github.com/alexrudy/chateau?branch=feat%2Fserver-metrics#e36a5c606e33deaf69f0a45fdd6565ddaae57d45"
+version = "0.5.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c8d5699d3f277bce2cf8dbb6b4e33615d010088162800d003860ab8bd271e18f"
 dependencies = [
  "futures",
  "if-addrs",
