@@ -282,3 +282,72 @@ async fn tls_echo_h2() {
 
     guard.await.unwrap();
 }
+
+/// The automatic protocol switches to HTTP/2 during the TLS handshake, so an open
+/// connection has to be counted with the version which was negotiated.
+#[cfg(feature = "metrics")]
+#[tokio::test]
+async fn tls_h2_connection_metrics() {
+    use chateau::client::conn::transport::duplex::DuplexTransport;
+    use hyperdriver::Client;
+    use hyperdriver::metrics::CLIENT_OPEN_CONNECTIONS;
+    use hyperdriver::server::ServerProtocolExt as _;
+    use metrics_util::debugging::{DebugValue, DebuggingRecorder};
+
+    tls_install_default();
+    let recorder = DebuggingRecorder::new();
+    let _guard = metrics::set_default_local_recorder(&recorder);
+
+    let (duplex_client, incoming) = hyperdriver::stream::duplex::pair();
+    let acceptor =
+        hyperdriver::server::conn::Acceptor::from(incoming).with_tls(tls_config().into());
+    let server = hyperdriver::server::Server::builder()
+        .with_acceptor(acceptor)
+        .with_shared_service(tower::service_fn(echo))
+        .with_auto_http()
+        .with_tokio();
+    let handle = serve_gracefully(server);
+
+    let mut client_tls = rustls::ClientConfig::builder_with_provider(
+        chateau::crypto::crypto_provider().expect("a TLS backend feature is enabled"),
+    )
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(tls_root_store())
+    .with_no_client_auth();
+    client_tls.alpn_protocols.push(b"h2".to_vec());
+
+    let mut client = Client::builder()
+        .with_auto_http()
+        .with_default_pool()
+        .with_transport(DuplexTransport::new(1024, duplex_client))
+        .with_tls(client_tls)
+        .with_metrics("api")
+        .build();
+    let request = http::Request::get("https://example.com/")
+        .body(Body::empty())
+        .unwrap();
+    let response = client.request(request).await.unwrap();
+    assert_eq!(response.version(), http::Version::HTTP_2);
+
+    let open: Vec<_> = recorder
+        .snapshotter()
+        .snapshot()
+        .into_vec()
+        .into_iter()
+        .filter(|(key, ..)| key.key().name() == CLIENT_OPEN_CONNECTIONS)
+        .map(|(key, _, _, value)| {
+            let labels: Vec<_> = key
+                .key()
+                .labels()
+                .map(|label| (label.key().to_owned(), label.value().to_owned()))
+                .collect();
+            (labels, value)
+        })
+        .collect();
+    let labels = [("client", "api"), ("version", "2")].map(|(k, v)| (k.into(), v.into()));
+    assert_eq!(open, [(labels.to_vec(), DebugValue::Gauge(1.0.into()))]);
+
+    drop(client);
+    handle.await.unwrap();
+}

@@ -414,6 +414,43 @@ impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut> {
     }
 }
 
+#[cfg(feature = "metrics")]
+impl<T, RP, S, BIn, BOut> Builder<T, AlpnHttpConnectionBuilder<BIn>, RP, S, BIn, BOut> {
+    /// Record metrics for this client's requests, connections and connection pool.
+    ///
+    /// `name` is the `client` label, and the `pool` label unless the pool already has a
+    /// name. Use a fixed name, because metrics are kept for every name ever used. The
+    /// metrics are listed in [`crate::metrics`] and [`chateau::metrics`].
+    ///
+    /// Call this after configuring the protocol and the pool, as replacing either of them
+    /// loses its name. Requests are measured with a [`MetricsLayer`], in the same place
+    /// as a layer added with [`layer`](Self::layer): timeouts and redirects are included,
+    /// along with any layers added after this.
+    ///
+    /// This is only available for the automatic HTTP protocol. With another protocol, add
+    /// a [`MetricsLayer`] and set the pool's name. Open connections are not counted.
+    ///
+    /// [`MetricsLayer`]: crate::service::MetricsLayer
+    pub fn with_metrics(
+        mut self,
+        name: impl Into<Arc<str>>,
+    ) -> Builder<
+        T,
+        AlpnHttpConnectionBuilder<BIn>,
+        RP,
+        Stack<crate::service::MetricsLayer, S>,
+        BIn,
+        BOut,
+    > {
+        let name = name.into();
+        self.protocol = self.protocol.with_metrics(name.clone());
+        if let Some(pool) = &mut self.pool {
+            pool.name.get_or_insert_with(|| String::from(&*name).into());
+        }
+        self.layer(crate::service::MetricsLayer::client(name))
+    }
+}
+
 #[cfg(not(feature = "tls"))]
 impl<T, P, RP, S, BIn, BOut> Builder<T, P, RP, S, BIn, BOut>
 where
