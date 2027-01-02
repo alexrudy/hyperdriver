@@ -102,32 +102,32 @@ tls-ring = ["chateau/tls-ring"]
 [[example]]
 name = "google"
 path = "examples/client/google.rs"
-required-features = ["client", "tls", "tls-ring"]
+required-features = ["client", "tls", "tls-aws-lc"]
 
 [[example]]
 name = "hurl"
 path = "examples/client/hurl.rs"
-required-features = ["client", "tls", "tls-ring"]
+required-features = ["client", "tls", "tls-aws-lc"]
 
 [[example]]
 name = "httpbin"
 path = "examples/client/httpbin.rs"
-required-features = ["client", "tls", "tls-ring"]
+required-features = ["client", "tls", "tls-aws-lc"]
 
 [[example]]
 name = "profile"
 path = "examples/client/profile.rs"
-required-features = ["client", "tls", "tls-ring"]
+required-features = ["client", "tls", "tls-aws-lc"]
 
 [[example]]
 name = "h2-server"
 path = "examples/server/h2.rs"
-required-features = ["server", "stream", "tls", "tls-ring"]
+required-features = ["server", "stream", "tls", "tls-aws-lc"]
 
 [[example]]
 name = "single-threaded"
 path = "examples/single_threaded.rs"
-required-features = ["server", "client", "tls", "tls-ring"]
+required-features = ["server", "client", "tls", "tls-aws-lc"]
 
 
 [[test]]
@@ -148,7 +148,7 @@ required-features = ["server", "client", "stream"]
 [[test]]
 name = "stream-tls"
 path = "tests/stream/tls.rs"
-required-features = ["server", "client", "stream", "tls", "tls-ring"]
+required-features = ["server", "client", "stream", "tls"]
 
 [[test]]
 name = "stream-unix"
@@ -208,7 +208,7 @@ required-features = ["server", "stream"]
 [[test]]
 name = "tls"
 path = "tests/tls.rs"
-required-features = ["client", "server", "stream", "tls", "tls-ring"]
+required-features = ["client", "server", "stream", "tls"]
 
 [[test]]
 name = "upgrades"

@@ -1,4 +1,6 @@
 //! Test a server/client pair with TLS.
+#![cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
+
 use std::future::Future;
 
 use chateau::{server::GracefulServerExecutor, services::MakeServiceRef};

@@ -91,26 +91,35 @@ msrv:
 
 
 alias t := test
-# Run cargo tests
+# Features for test runs, apart from the TLS backend
+test-features := "axum,bind-addr,metrics,sni,tls,mocks"
+
+# Run cargo tests with each TLS backend
 test: test-build test-run
 
 [private]
-test-build:
-    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --no-run
+test-build: (test-build-with "tls-aws-lc") (test-build-with "tls-ring")
 
 [private]
-test-run:
-    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
-    cargo +{{rust}} test --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --doc
+test-build-with backend:
+    cargo +{{rust}} nextest run --features {{test-features}},{{backend}} --no-run
+
+[private]
+test-run: (test-run-with "tls-aws-lc") (test-run-with "tls-ring")
+
+[private]
+test-run-with backend:
+    cargo +{{rust}} nextest run --features {{test-features}},{{backend}}
+    cargo +{{rust}} test --features {{test-features}},{{backend}} --doc
 
 # Run coverage tests
 coverage:
-    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
+    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks
 
 alias timing := timings
 # Compile with timing checks
 timings:
-    cargo +{{rust}} build --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --timings
+    cargo +{{rust}} build --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks --timings
 
 # Run deny checks
 deny:
@@ -130,18 +139,18 @@ pre-commit-ci:
 
 # Run httpbin tests
 httpbin:
-    cargo +{{rust}} build --features client,tls,tls-ring --example httpbin
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X GET
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X POST -d "Hello World"
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X GET --http2
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X POST --http2 -d "Hello World"
+    cargo +{{rust}} build --features client,tls,tls-aws-lc --example httpbin
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X GET
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X POST -d "Hello World"
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X GET --http2
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X POST --http2 -d "Hello World"
 
 # Run the HURL command
 hurl *args='':
-    cargo +{{rust}} run --features client,tls,tls-ring --example hurl -- {{args}}
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example hurl -- {{args}}
 
 profile:
-    cargo +{{rust}} run --release --features client,tls,tls-ring --example profile
+    cargo +{{rust}} run --release --features client,tls,tls-aws-lc --example profile
 
 # Launch jaeger
 jaeger:
