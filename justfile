@@ -96,21 +96,21 @@ test: test-build test-run
 
 [private]
 test-build:
-    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --no-run
+    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks --no-run
 
 [private]
 test-run:
-    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
-    cargo +{{rust}} test --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --doc
+    cargo +{{rust}} nextest run --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks
+    cargo +{{rust}} test --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks --doc
 
 # Run coverage tests
 coverage:
-    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks
+    cargo +{{rust}} tarpaulin -o html --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks
 
 alias timing := timings
 # Compile with timing checks
 timings:
-    cargo +{{rust}} build --features axum,bind-addr,metrics,sni,tls,tls-ring,mocks --timings
+    cargo +{{rust}} build --features axum,bind-addr,metrics,sni,tls,tls-aws-lc,mocks --timings
 
 # Run deny checks
 deny:
@@ -130,18 +130,18 @@ pre-commit-ci:
 
 # Run httpbin tests
 httpbin:
-    cargo +{{rust}} build --features client,tls,tls-ring --example httpbin
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X GET
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X POST -d "Hello World"
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X GET --http2
-    cargo +{{rust}} run --features client,tls,tls-ring --example httpbin -- -X POST --http2 -d "Hello World"
+    cargo +{{rust}} build --features client,tls,tls-aws-lc --example httpbin
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X GET
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X POST -d "Hello World"
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X GET --http2
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example httpbin -- -X POST --http2 -d "Hello World"
 
 # Run the HURL command
 hurl *args='':
-    cargo +{{rust}} run --features client,tls,tls-ring --example hurl -- {{args}}
+    cargo +{{rust}} run --features client,tls,tls-aws-lc --example hurl -- {{args}}
 
 profile:
-    cargo +{{rust}} run --release --features client,tls,tls-ring --example profile
+    cargo +{{rust}} run --release --features client,tls,tls-aws-lc --example profile
 
 # Launch jaeger
 jaeger:
