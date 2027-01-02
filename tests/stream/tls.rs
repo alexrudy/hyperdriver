@@ -1,4 +1,5 @@
 //! Test TLS support in braided streams.
+#![cfg(any(feature = "tls-ring", feature = "tls-aws-lc"))]
 
 use std::{net::Ipv4Addr, sync::Arc};
 

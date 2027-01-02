@@ -148,7 +148,7 @@ required-features = ["server", "client", "stream"]
 [[test]]
 name = "stream-tls"
 path = "tests/stream/tls.rs"
-required-features = ["server", "client", "stream", "tls", "tls-aws-lc"]
+required-features = ["server", "client", "stream", "tls"]
 
 [[test]]
 name = "stream-unix"
@@ -208,7 +208,7 @@ required-features = ["server", "stream"]
 [[test]]
 name = "tls"
 path = "tests/tls.rs"
-required-features = ["client", "server", "stream", "tls", "tls-aws-lc"]
+required-features = ["client", "server", "stream", "tls"]
 
 [[test]]
 name = "upgrades"
